@@ -244,6 +244,8 @@ fun NoteAttachmentsPanel(
     }
   }
 
+  var activeSketchSlot by remember { mutableStateOf<PanelMediaSlot?>(null) }
+
   val drawingSlots = remember(drawingAttachments, draftSketchIds) {
     drawingAttachments.map { PanelMediaSlot(it.id, it, isDraft = false) } +
       draftSketchIds.map { PanelMediaSlot(it, null, isDraft = true) }
@@ -251,32 +253,66 @@ fun NoteAttachmentsPanel(
 
   drawingSlots.forEach { slot ->
     key(slot.id) {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!readOnly) {
+      if (slot.isDraft) {
+        Surface(
+          onClick = { activeSketchSlot = slot },
+          shape = RoundedCornerShape(14.dp),
+          color = colors.cardSurface,
+          border = BorderStroke(1.dp, colors.borderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            "Open sketch pad",
+            color = colors.textPrimary,
+            modifier = Modifier.padding(14.dp),
+            fontSize = 13.sp
+          )
+        }
+      } else {
+        val sketchPath = slot.attachment?.path.orEmpty()
+        Surface(
+          onClick = { if (!readOnly) activeSketchSlot = slot else previewImagePath = sketchPath },
+          shape = RoundedCornerShape(14.dp),
+          color = colors.cardSurface,
+          border = BorderStroke(1.dp, colors.borderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
           Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (slot.isDraft) Arrangement.SpaceBetween else Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            if (slot.isDraft) {
-              Text("New Sketch", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-              IconButton(onClick = { onDismissDraftSketch(slot.id) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Close new sketch", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-              }
-            } else {
+            AsyncImage(
+              model = File(sketchPath),
+              contentDescription = "Attached sketch",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+            )
+            Text("Sketch", color = colors.textPrimary, modifier = Modifier.weight(1f))
+            if (!readOnly) {
               TextButton(onClick = { onRemoveAttachment(slot.id) }) {
-                Text("Remove Sketch", fontSize = 11.5.sp, color = colors.textSecondary)
+                Text("Remove", color = colors.textSecondary)
               }
             }
           }
         }
-        DrawingPad(
-          existingImagePath = slot.attachment?.path,
-          createOutputFile = createDrawingFile,
-          onDrawingUpdated = { savedPath -> onDrawingSaved(slot.id, slot.isDraft, savedPath) }
-        )
       }
     }
+  }
+
+  activeSketchSlot?.let { slot ->
+    FullScreenSketchModal(
+      existingImagePath = slot.attachment?.path,
+      createOutputFile = createDrawingFile,
+      onCancel = {
+        if (slot.isDraft) onDismissDraftSketch(slot.id)
+        activeSketchSlot = null
+      },
+      onSaved = { savedPath ->
+        onDrawingSaved(slot.id, slot.isDraft, savedPath)
+        activeSketchSlot = null
+      }
+    )
   }
 
   val audioSlots = remember(audioAttachments, draftAudioIds) {
@@ -286,30 +322,21 @@ fun NoteAttachmentsPanel(
 
   audioSlots.forEach { slot ->
     key(slot.id) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (!readOnly) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (slot.isDraft) Arrangement.SpaceBetween else Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            if (slot.isDraft) {
-              Text("New Voice Clip", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-              IconButton(onClick = { onDismissDraftAudio(slot.id) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Close voice recorder", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-              }
-            } else {
-              TextButton(onClick = { onRemoveAttachment(slot.id) }) {
-                Text("Remove Voice Clip", fontSize = 11.5.sp, color = colors.textSecondary)
-              }
-            }
-          }
-        }
-        AudioRecorderPlayer(
-          existingAudioPath = slot.attachment?.path,
-          initialDurationSec = slot.attachment?.durationSec ?: 0,
+      if (slot.isDraft) {
+        VoiceRecorderBar(
           createOutputFile = createAudioFile,
-          onAudioRecorded = { path, duration -> onAudioSaved(slot.id, slot.isDraft, path, duration) }
+          onCancel = { onDismissDraftAudio(slot.id) },
+          onSaved = { path, duration ->
+            onAudioSaved(slot.id, true, path, duration)
+          },
+          onShowToast = {}
+        )
+      } else {
+        VoiceMemoAttachmentCard(
+          audioPath = slot.attachment?.path.orEmpty(),
+          durationSec = slot.attachment?.durationSec ?: 0,
+          readOnly = readOnly,
+          onRemove = { onRemoveAttachment(slot.id) }
         )
       }
     }
