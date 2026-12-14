@@ -3,9 +3,12 @@ package com.example.security
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Security
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -15,7 +18,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Hardware-backed AndroidKeyStore AES-256-GCM encryption for local note data at rest,
+ * Hardware-backed AndroidKeyStore AES-256-GCM encryption for local note data & media at rest,
  * PBKDF2 + AES-256-GCM encryption for portable device-to-device backups,
  * and salted SHA-256 hashing for the offline App Lock PIN.
  */
@@ -27,13 +30,26 @@ object CryptoManager {
   private const val GCM_TAG_LENGTH_BITS = 128
   private const val GCM_IV_LENGTH_BYTES = 12
   private const val PREFIX_V1 = "enc_v1:"
+  private val MEDIA_MAGIC_V1 = "MYN_ENC1".toByteArray(Charsets.US_ASCII)
   private const val PBKDF2_ALGO = "PBKDF2WithHmacSHA256"
   private const val PBKDF2_ITERATIONS = 100_000
 
   private val secureRandom = SecureRandom()
   @Volatile private var fallbackTestKey: SecretKey? = null
 
+  private fun isJvmTestEnvironment(): Boolean {
+    return runCatching { Security.getProvider(ANDROID_KEYSTORE) == null }.getOrDefault(false)
+  }
+
   private fun getOrCreateMasterKey(): SecretKey {
+    if (isJvmTestEnvironment()) {
+      return fallbackTestKey ?: synchronized(this) {
+        fallbackTestKey ?: KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also {
+          fallbackTestKey = it
+        }
+      }
+    }
+
     return try {
       val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
       val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -51,13 +67,8 @@ object CryptoManager {
         .build()
       keyGenerator.init(spec)
       keyGenerator.generateKey()
-    } catch (_: Throwable) {
-      // Fallback for JVM unit-test environments where AndroidKeyStore provider isn't registered
-      fallbackTestKey ?: synchronized(this) {
-        fallbackTestKey ?: KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also {
-          fallbackTestKey = it
-        }
-      }
+    } catch (t: Throwable) {
+      throw GeneralSecurityException("AndroidKeyStore master key unavailable", t)
     }
   }
 
@@ -72,21 +83,78 @@ object CryptoManager {
     return "$PREFIX_V1$ivB64:$dataB64"
   }
 
-  fun decryptLocal(stored: String): String {
-    if (stored.isEmpty()) return ""
-    if (!stored.startsWith(PREFIX_V1)) return stored
-    return try {
+  fun decryptLocalResult(stored: String): Result<String> {
+    if (stored.isEmpty()) return Result.success("")
+    if (!stored.startsWith(PREFIX_V1)) return Result.success(stored)
+    return runCatching {
       val payload = stored.removePrefix(PREFIX_V1)
       val splitIndex = payload.indexOf(':')
-      if (splitIndex <= 0) return ""
+      require(splitIndex > 0) { "Malformed encrypted payload" }
       val iv = Base64.decode(payload.substring(0, splitIndex), Base64.NO_WRAP)
       val cipherBytes = Base64.decode(payload.substring(splitIndex + 1), Base64.NO_WRAP)
       val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
       cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
       String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
-    } catch (_: Throwable) {
-      ""
     }
+  }
+
+  fun decryptLocal(stored: String): String = decryptLocalResult(stored).getOrDefault("")
+
+  fun isEncryptedMediaBytes(bytes: ByteArray): Boolean {
+    if (bytes.size < MEDIA_MAGIC_V1.size + GCM_IV_LENGTH_BYTES + 16) return false
+    for (i in MEDIA_MAGIC_V1.indices) {
+      if (bytes[i] != MEDIA_MAGIC_V1[i]) return false
+    }
+    return true
+  }
+
+  fun isEncryptedMediaFile(file: File): Boolean {
+    if (!file.exists() || !file.isFile || file.length() < MEDIA_MAGIC_V1.size + GCM_IV_LENGTH_BYTES + 16) {
+      return false
+    }
+    return runCatching {
+      val header = ByteArray(MEDIA_MAGIC_V1.size)
+      file.inputStream().use { input ->
+        val read = input.read(header)
+        read == MEDIA_MAGIC_V1.size && header.contentEquals(MEDIA_MAGIC_V1)
+      }
+    }.getOrDefault(false)
+  }
+
+  fun encryptBytesLocal(plainBytes: ByteArray): ByteArray {
+    val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+    cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+    val iv = cipher.iv
+    val encrypted = cipher.doFinal(plainBytes)
+    val out = ByteArray(MEDIA_MAGIC_V1.size + iv.size + encrypted.size)
+    System.arraycopy(MEDIA_MAGIC_V1, 0, out, 0, MEDIA_MAGIC_V1.size)
+    System.arraycopy(iv, 0, out, MEDIA_MAGIC_V1.size, iv.size)
+    System.arraycopy(encrypted, 0, out, MEDIA_MAGIC_V1.size + iv.size, encrypted.size)
+    return out
+  }
+
+  fun decryptBytesLocal(storedBytes: ByteArray): ByteArray {
+    if (!isEncryptedMediaBytes(storedBytes)) return storedBytes
+    val ivStart = MEDIA_MAGIC_V1.size
+    val cipherStart = ivStart + GCM_IV_LENGTH_BYTES
+    val iv = storedBytes.copyOfRange(ivStart, cipherStart)
+    val cipherBytes = storedBytes.copyOfRange(cipherStart, storedBytes.size)
+    val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+    cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+    return cipher.doFinal(cipherBytes)
+  }
+
+  fun readDecryptedMediaBytes(file: File): ByteArray? {
+    if (!file.exists() || !file.isFile) return null
+    return runCatching {
+      decryptBytesLocal(file.readBytes())
+    }.getOrNull()
+  }
+
+  fun writeEncryptedMediaFile(file: File, plainBytes: ByteArray) {
+    val encrypted = encryptBytesLocal(plainBytes)
+    file.parentFile?.mkdirs()
+    file.outputStream().use { it.write(encrypted) }
   }
 
   fun generateSaltHex(): String {

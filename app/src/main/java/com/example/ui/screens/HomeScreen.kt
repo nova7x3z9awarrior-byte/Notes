@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,10 +39,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
@@ -57,11 +55,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,22 +85,18 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.NoteColorTag
 import com.example.data.model.NoteItem
-import com.example.data.model.NoteMode
 import com.example.data.repository.NotesRepository
 import com.example.ui.MyNotesUiState
 import com.example.ui.NotesSectionFilter
 import com.example.ui.SearchTypeFilter
 import com.example.ui.components.BentoNoteTile
 import com.example.ui.components.EditableProfileAvatar
-import com.example.ui.components.PillToggleSwitch
-import com.example.ui.components.dotMatrixBackground
 import com.example.ui.components.stretchOverscroll
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalBentoColors
 import com.example.ui.theme.SignalOrange
 import java.util.Calendar
-import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
@@ -106,7 +105,6 @@ fun HomeScreen(
   onSearchQueryChange: (String) -> Unit,
   onSearchTypeChange: (SearchTypeFilter) -> Unit,
   onSearchColorChange: (NoteColorTag?) -> Unit,
-  onCycleHeroFolder: () -> Unit,
   onTogglePinnedOnly: () -> Unit,
   onSelectFolder: (String) -> Unit,
   onEditProfilePhoto: () -> Unit,
@@ -136,10 +134,16 @@ fun HomeScreen(
   }
 
   val totalActiveCount = sectionNotes.size
-  val pinnedActiveCount = sectionNotes.count { it.pinned }
-  val weekAgoMillis = remember { System.currentTimeMillis() - 7L * 86_400_000L }
-  val addedThisWeek = remember(sectionNotes) {
-    sectionNotes.count { it.createdAtMillis >= weekAgoMillis }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var resumeTick by remember { mutableIntStateOf(0) }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        resumeTick++
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   val filteredNotes = remember(
@@ -190,6 +194,10 @@ fun HomeScreen(
       showBatchFolderMenu = false
     }
   }
+  val allSelectedPinned = remember(uiState.selectedNoteIds, uiState.allNotes) {
+    val selected = uiState.allNotes.filter { it.id in uiState.selectedNoteIds }
+    selected.isNotEmpty() && selected.all { it.pinned }
+  }
 
   Box(
     modifier = modifier
@@ -218,6 +226,7 @@ fun HomeScreen(
         } else {
           HomeTopHeader(
             profileImagePath = uiState.preferences.profileImagePath,
+            resumeTick = resumeTick,
             onEditProfilePhoto = onEditProfilePhoto,
             onSearchClick = onToggleSearch,
             searchOpen = uiState.searchVisible
@@ -333,277 +342,8 @@ fun HomeScreen(
         }
       }
 
-      // 3. Hero Dark Card + Compact 2-Column Bento Row + Folder Pills (only on Active Notes view)
+      // 3. Compact Pinned & Folder Filter Pills (only on Active Notes view)
       if (uiState.sectionFilter == NotesSectionFilter.ACTIVE) {
-        item(key = "hero_card") {
-          Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = colors.heroSurface,
-            border = if (colors.isDark) BorderStroke(1.dp, colors.heroBorder) else null,
-            shadowElevation = 8.dp,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .dotMatrixBackground(colors.dotMatrixDarkCard)
-                .padding(20.dp)
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                  Text(
-                    text = "All notes",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFB8B8BC)
-                  )
-                  Box(
-                    modifier = Modifier
-                      .size(4.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFF707075))
-                  )
-                  Text(
-                    text = "v2.0",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = Color(0xFF8A8A90)
-                  )
-                }
-
-                Surface(
-                  onClick = onCycleHeroFolder,
-                  shape = CircleShape,
-                  color = colors.heroPillBg,
-                  modifier = Modifier.testTag("hero_folder_cycle_button")
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                  ) {
-                    Text(
-                      text = uiState.activeFolder.uppercase(),
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      color = Color.White
-                    )
-                    Icon(
-                      imageVector = Icons.Filled.KeyboardArrowDown,
-                      contentDescription = "Cycle folder",
-                      tint = Color.White,
-                      modifier = Modifier.size(13.dp)
-                    )
-                  }
-                }
-              }
-
-              Spacer(modifier = Modifier.height(12.dp))
-
-              Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                Text(
-                  text = totalActiveCount.toString(),
-                  fontSize = 40.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  letterSpacing = (-1.2).sp,
-                  lineHeight = 40.sp,
-                  color = Color.White
-                )
-                Text(
-                  text = if (totalActiveCount == 1) "note" else "notes",
-                  fontSize = 20.sp,
-                  fontWeight = FontWeight.Normal,
-                  color = Color(0xFF7E7E82),
-                  modifier = Modifier.padding(bottom = 3.dp)
-                )
-              }
-
-              Spacer(modifier = Modifier.height(14.dp))
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Surface(
-                  shape = CircleShape,
-                  color = colors.heroBadgeBg,
-                  border = BorderStroke(1.dp, colors.heroBadgeBorder)
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.NorthEast,
-                      contentDescription = null,
-                      tint = Color(0xFFFF6B42),
-                      modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                      text = "+$addedThisWeek added this week",
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Medium,
-                      color = Color(0xFFFF6B42)
-                    )
-                  }
-                }
-
-                Box(modifier = Modifier.width(34.dp).height(20.dp)) {
-                  Box(
-                    modifier = Modifier
-                      .size(20.dp)
-                      .clip(CircleShape)
-                      .background(SignalOrange)
-                  )
-                  Box(
-                    modifier = Modifier
-                      .offset(x = 12.dp)
-                      .size(20.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFFEBEBEB))
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        item(key = "bento_row") {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            // Left Bento Card: Pinned metric + 10-dot row
-            Surface(
-              shape = RoundedCornerShape(22.dp),
-              color = colors.cardSurface,
-              border = BorderStroke(1.dp, colors.borderSubtle),
-              modifier = Modifier
-                .weight(1f)
-                .height(104.dp)
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Column {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Text(
-                      text = "Pinned",
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Medium,
-                      color = colors.textSecondary
-                    )
-                    Text(
-                      text = "$pinnedActiveCount/$totalActiveCount",
-                      fontFamily = JetBrainsMonoFontFamily,
-                      fontSize = 10.sp,
-                      color = colors.textSecondary
-                    )
-                  }
-                  Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                  ) {
-                    Text(
-                      text = pinnedActiveCount.toString(),
-                      fontSize = 20.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = colors.textPrimary
-                    )
-                    Text(
-                      text = "notes",
-                      fontSize = 12.sp,
-                      color = colors.textSecondary,
-                      modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                  }
-                }
-
-                val maxDots = 10
-                val litDots = if (totalActiveCount == 0) 0 else {
-                  val ratio = (pinnedActiveCount.toFloat() / totalActiveCount.coerceAtLeast(1)) * maxDots
-                  ratio.roundToInt().coerceAtLeast(if (pinnedActiveCount > 0) 1 else 0)
-                }
-                Row(
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  repeat(maxDots) { idx ->
-                    Box(
-                      modifier = Modifier
-                        .size(5.5.dp)
-                        .clip(CircleShape)
-                        .background(if (idx < litDots) colors.activeDot else colors.mutedDot)
-                    )
-                  }
-                }
-              }
-            }
-
-            // Right Dark Card: Pinned only toggle
-            Surface(
-              shape = RoundedCornerShape(22.dp),
-              color = colors.heroSurface,
-              border = if (colors.isDark) BorderStroke(1.dp, colors.heroBorder) else null,
-              modifier = Modifier
-                .weight(1f)
-                .height(104.dp)
-                .clickable(onClick = onTogglePinnedOnly)
-                .testTag("pinned_only_card")
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "Pinned only",
-                    fontSize = 11.sp,
-                    color = Color(0xFFA0A0A5)
-                  )
-                  Spacer(modifier = Modifier.height(3.dp))
-                  Text(
-                    text = if (uiState.pinnedOnly) "Pinned" else "All notes",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                  )
-                }
-                PillToggleSwitch(
-                  checked = uiState.pinnedOnly,
-                  onCheckedChange = onTogglePinnedOnly,
-                  contentDescription = "Filter pinned notes only",
-                  modifier = Modifier.testTag("pinned_only_toggle")
-                )
-              }
-            }
-          }
-        }
-
-        // Folder Filter Pills
         item(key = "folder_pills") {
           val folderNames = remember(uiState.folders) {
             listOf("All") + uiState.folders.map { it.name }
@@ -612,8 +352,36 @@ fun HomeScreen(
             modifier = Modifier
               .fillMaxWidth()
               .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
+            Surface(
+              onClick = onTogglePinnedOnly,
+              shape = CircleShape,
+              color = if (uiState.pinnedOnly) SignalOrange else colors.cardSurface,
+              border = if (uiState.pinnedOnly) null else BorderStroke(1.dp, colors.borderSubtle),
+              modifier = Modifier.testTag("pinned_only_toggle")
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                Icon(
+                  imageVector = if (uiState.pinnedOnly) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = "Filter pinned notes only",
+                  tint = if (uiState.pinnedOnly) Color.White else colors.textSecondary,
+                  modifier = Modifier.size(13.dp)
+                )
+                Text(
+                  text = "Pinned",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (uiState.pinnedOnly) Color.White else colors.textSecondary
+                )
+              }
+            }
+
             folderNames.forEach { folderName ->
               val active = uiState.activeFolder.equals(folderName, ignoreCase = true)
               Surface(
@@ -729,6 +497,8 @@ fun HomeScreen(
                 note = note,
                 cardSize = uiState.preferences.noteCardSize,
                 showWordCount = uiState.preferences.showWordCount,
+                hideFolderBadge = uiState.sectionFilter == NotesSectionFilter.ACTIVE &&
+                  !uiState.activeFolder.equals("All", ignoreCase = true),
                 isSelected = note.id in uiState.selectedNoteIds,
                 searchQuery = uiState.searchQuery,
                 onClick = { onNoteClick(note) },
@@ -758,6 +528,7 @@ fun HomeScreen(
     ) {
       SelectionActionBar(
         selectedCount = uiState.selectedNoteIds.size,
+        allPinned = allSelectedPinned,
         sectionFilter = uiState.sectionFilter,
         folders = uiState.folders.map { it.name },
         showColorMenu = showBatchColorMenu,
@@ -765,7 +536,7 @@ fun HomeScreen(
         onToggleColorMenu = { showBatchColorMenu = it },
         onToggleFolderMenu = { showBatchFolderMenu = it },
         onClear = onClearSelection,
-        onPin = { onBatchPin(true) },
+        onPin = { onBatchPin(!allSelectedPinned) },
         onSelectColor = {
           showBatchColorMenu = false
           onBatchColor(it)
@@ -837,13 +608,14 @@ fun HomeScreen(
 @Composable
 private fun HomeTopHeader(
   profileImagePath: String?,
+  resumeTick: Int,
   onEditProfilePhoto: () -> Unit,
   onSearchClick: () -> Unit,
   searchOpen: Boolean,
 ) {
   val colors = LocalBentoColors.current
   val haptics = LocalHapticFeedback.current
-  val greeting = remember {
+  val greeting = remember(resumeTick) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     when {
       hour < 12 -> "Good morning"
@@ -906,17 +678,22 @@ private fun HomeTopHeader(
     }
 
     // Only Search button in header (Dark Mode toggle moved to Settings as requested)
-    Surface(
-      onClick = onSearchClick,
-      shape = CircleShape,
-      color = if (searchOpen) SignalOrange else colors.cardSurface,
-      border = BorderStroke(1.dp, if (searchOpen) SignalOrange else colors.borderSubtle),
+    Box(
       modifier = Modifier
-        .size(44.dp)
         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        .testTag("header_search_button")
+        .clip(CircleShape)
+        .clickable(onClick = onSearchClick)
+        .testTag("header_search_button"),
+      contentAlignment = Alignment.Center
     ) {
-      Box(contentAlignment = Alignment.Center) {
+      Box(
+        modifier = Modifier
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(if (searchOpen) SignalOrange else colors.cardSurface)
+          .border(1.dp, if (searchOpen) SignalOrange else colors.borderSubtle, CircleShape),
+        contentAlignment = Alignment.Center
+      ) {
         Icon(
           imageVector = Icons.Filled.Search,
           contentDescription = "Search notes",
@@ -999,6 +776,7 @@ private fun SectionSubHeader(
 @Composable
 private fun SelectionActionBar(
   selectedCount: Int,
+  allPinned: Boolean,
   sectionFilter: NotesSectionFilter,
   folders: List<String>,
   showColorMenu: Boolean,
@@ -1059,7 +837,11 @@ private fun SelectionActionBar(
           }
         } else {
           IconButton(onClick = onPin) {
-            Icon(Icons.Filled.PushPin, contentDescription = "Pin selected", tint = Color.White)
+            Icon(
+              imageVector = if (allPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+              contentDescription = if (allPinned) "Unpin selected" else "Pin selected",
+              tint = if (allPinned) SignalOrange else Color.White
+            )
           }
 
           Box {

@@ -438,4 +438,70 @@ class MyNotesCoreTest {
       db.close()
     }
   }
+
+  @Test
+  fun cryptoManager_encryptsMediaAndDetectsCorruptedLocalCiphertext() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val mediaFile = File(context.cacheDir, "enc_media_test_${System.nanoTime()}.m4a")
+    val originalBytes = byteArrayOf(10, 20, 30, 40, 50, 60, 70, 80)
+    try {
+      CryptoManager.writeEncryptedMediaFile(mediaFile, originalBytes)
+      assertTrue(mediaFile.exists())
+      assertTrue(CryptoManager.isEncryptedMediaFile(mediaFile))
+      assertFalse(mediaFile.readBytes().contentEquals(originalBytes))
+
+      val decrypted = CryptoManager.readDecryptedMediaBytes(mediaFile)
+      assertNotNull(decrypted)
+      assertTrue(decrypted!!.contentEquals(originalBytes))
+
+      // Tampering with encrypted note payload returns Result failure instead of empty success
+      val cipher = CryptoManager.encryptLocal("Sensitive content")
+      val tampered = cipher.dropLast(4) + "AAAA"
+      assertTrue(CryptoManager.decryptLocalResult(tampered).isFailure)
+    } finally {
+      mediaFile.delete()
+    }
+  }
+
+  @Test
+  fun notesRepository_preservesStoredNoteOnDecryptionErrorAndCountsPlainWords() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db = Room.inMemoryDatabaseBuilder(context, MyNotesDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = NotesRepository(
+        context = context,
+        noteDao = db.noteDao(),
+        preferencesStore = PreferencesStore(context),
+        backupManager = BackupManager(context),
+      )
+
+      val saved = NoteItem(
+        id = "safe-1",
+        title = "Original Title",
+        body = "# Heading\n**Hello** *world*",
+        wordCount = 0,
+      )
+      repo.saveNote(saved)
+
+      val loaded = repo.getNoteById("safe-1")!!
+      assertEquals(3, loaded.wordCount)
+
+      // Attempting to save a decryptionError placeholder must NOT overwrite stored data
+      repo.saveNote(
+        loaded.copy(
+          title = "Decryption unavailable",
+          body = "",
+          decryptionError = true
+        )
+      )
+      val stillIntact = repo.getNoteById("safe-1")!!
+      assertEquals("Original Title", stillIntact.title)
+      assertEquals("# Heading\n**Hello** *world*", stillIntact.body)
+      assertFalse(stillIntact.decryptionError)
+    } finally {
+      db.close()
+    }
+  }
 }

@@ -18,12 +18,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,7 +47,6 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
@@ -57,6 +54,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -92,21 +89,18 @@ import com.example.R
 import com.example.data.model.DEFAULT_FOLDER_NAME
 import com.example.data.model.NoteColorTag
 import com.example.data.model.NoteItem
-import com.example.data.model.NoteMode
 import com.example.data.repository.NotesRepository
 import com.example.ui.MyNotesUiState
 import com.example.ui.NotesSectionFilter
 import com.example.ui.SearchTypeFilter
 import com.example.ui.components.EditableProfileAvatar
 import com.example.ui.components.MobileBentoNoteCard
-import com.example.ui.components.MobileBentoToggleSwitch
 import com.example.ui.components.mobileBentoFolderColors
 import com.example.ui.components.stretchOverscroll
 import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalMobileBentoColors
 import com.example.ui.theme.RoseAccent
-import com.example.ui.theme.VioletDeep
 import com.example.ui.theme.VioletPrimary
 import com.example.ui.theme.VioletSoft
 
@@ -144,9 +138,6 @@ fun MobileBentoHomeScreen(
       NotesSectionFilter.TRASH -> uiState.allNotes.filter { it.trashed }
     }
   }
-
-  val totalActiveCount = sectionNotes.size
-  val pinnedActiveCount = sectionNotes.count { it.pinned }
 
   val filteredNotes = remember(
     sectionNotes,
@@ -188,7 +179,6 @@ fun MobileBentoHomeScreen(
   val noteRows = remember(filteredNotes) { filteredNotes.chunked(2) }
   var showEmptyTrashConfirm by remember { mutableStateOf(false) }
   var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-  var showQuickFolderMenu by remember { mutableStateOf(false) }
   var showBatchColorMenu by remember { mutableStateOf(false) }
   var showBatchFolderMenu by remember { mutableStateOf(false) }
 
@@ -197,6 +187,10 @@ fun MobileBentoHomeScreen(
       showBatchColorMenu = false
       showBatchFolderMenu = false
     }
+  }
+  val allSelectedPinned = remember(uiState.selectedNoteIds, uiState.allNotes) {
+    val selected = uiState.allNotes.filter { it.id in uiState.selectedNoteIds }
+    selected.isNotEmpty() && selected.all { it.pinned }
   }
 
   Box(
@@ -219,7 +213,7 @@ fun MobileBentoHomeScreen(
         if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
           MobileBentoSectionSubHeader(
             section = uiState.sectionFilter,
-            count = totalActiveCount,
+            count = sectionNotes.size,
             onBack = onBackToActiveNotes,
             onEmptyTrash = { showEmptyTrashConfirm = true }
           )
@@ -263,14 +257,15 @@ fun MobileBentoHomeScreen(
                   color = mbColors.textPrimary,
                   letterSpacing = (-0.3).sp
                 )
-                val subtitleText = if (
-                  uiState.activeFolder == "All" &&
+                val isDefaultView = uiState.activeFolder == "All" &&
                   !uiState.pinnedOnly &&
-                  uiState.searchQuery.isBlank()
-                ) {
-                  "All notes synced"
+                  uiState.searchQuery.isBlank() &&
+                  uiState.searchTypeFilter == SearchTypeFilter.ALL &&
+                  uiState.searchColorFilter == null
+                val subtitleText = if (isDefaultView) {
+                  "${sectionNotes.size} ${if (sectionNotes.size == 1) "note" else "notes"}"
                 } else {
-                  "${filteredNotes.size} shown"
+                  "${filteredNotes.size} of ${sectionNotes.size}"
                 }
                 Text(
                   text = subtitleText,
@@ -429,280 +424,8 @@ fun MobileBentoHomeScreen(
         }
       }
 
-      // 3. Violet Gradient Hero Bento Card + Pinned / Filter Row + Folder Pills
+      // 3. Compact Pinned & Folder Filter Pills
       if (uiState.sectionFilter == NotesSectionFilter.ACTIVE) {
-        item(key = "mb_hero_card") {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(24.dp))
-              .background(
-                Brush.linearGradient(listOf(VioletDeep, VioletSoft, VioletPrimary))
-              )
-              .border(1.dp, mbColors.heroBorder, RoundedCornerShape(24.dp))
-              .padding(16.dp)
-          ) {
-            Column {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-              ) {
-                Column {
-                  Text(
-                    text = "OVERVIEW",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.9.sp,
-                    color = Color(0xFFE9D5FF)
-                  )
-                  Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp)
-                  ) {
-                    Text(
-                      text = totalActiveCount.toString(),
-                      fontSize = 30.sp,
-                      fontWeight = FontWeight.ExtraBold,
-                      lineHeight = 32.sp,
-                      color = Color.White
-                    )
-                    Text(
-                      text = "Total Notes",
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.Medium,
-                      color = Color(0xFFEDE9FE),
-                      modifier = Modifier.padding(bottom = 3.dp)
-                    )
-                  }
-                }
-
-                Box {
-                  Surface(
-                    onClick = { showQuickFolderMenu = true },
-                    shape = CircleShape,
-                    color = mbColors.heroPillBg,
-                    border = BorderStroke(1.dp, mbColors.heroBorder),
-                    modifier = Modifier.testTag("hero_folder_cycle_button")
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                      Text(
-                        text = uiState.activeFolder,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                      Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Quick folder selector",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                      )
-                    }
-                  }
-
-                  DropdownMenu(
-                    expanded = showQuickFolderMenu,
-                    onDismissRequest = { showQuickFolderMenu = false }
-                  ) {
-                    (listOf("All") + uiState.folders.map { it.name }).forEach { folderName ->
-                      DropdownMenuItem(
-                        text = { Text(folderName) },
-                        onClick = {
-                          showQuickFolderMenu = false
-                          onSelectFolder(folderName)
-                        }
-                      )
-                    }
-                  }
-                }
-              }
-
-              Spacer(modifier = Modifier.height(14.dp))
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(1.dp)
-                  .background(mbColors.heroDivider)
-              )
-              Spacer(modifier = Modifier.height(12.dp))
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Text(
-                  text = if (uiState.activeFolder == "All") {
-                    "Showing all folders"
-                  } else {
-                    "Filtered by ${uiState.activeFolder}"
-                  },
-                  fontSize = 11.sp,
-                  color = Color(0xFFEDE9FE)
-                )
-
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(6.dp)
-                      .clip(CircleShape)
-                      .background(mbColors.heroLime)
-                  )
-                  Text(
-                    text = "Ready",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = mbColors.heroLime
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        // Two-Column Row: Pinned Counter & Pinned Only Toggle
-        item(key = "mb_pinned_row") {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            Surface(
-              shape = RoundedCornerShape(22.dp),
-              color = mbColors.bgCard,
-              border = BorderStroke(1.dp, mbColors.borderSubtle),
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .heightIn(min = 90.dp)
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "PINNED",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                    color = mbColors.textMuted
-                  )
-                  Box(
-                    modifier = Modifier
-                      .size(24.dp)
-                      .clip(CircleShape)
-                      .background(mbColors.roseSoftBg),
-                    contentAlignment = Alignment.Center
-                  ) {
-                    Icon(
-                      imageVector = Icons.Filled.PushPin,
-                      contentDescription = null,
-                      tint = mbColors.roseText,
-                      modifier = Modifier.size(13.dp)
-                    )
-                  }
-                }
-                Row(
-                  verticalAlignment = Alignment.Bottom,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                  Text(
-                    text = pinnedActiveCount.toString(),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 26.sp,
-                    color = mbColors.textPrimary
-                  )
-                  Text(
-                    text = "notes",
-                    fontSize = 12.sp,
-                    color = mbColors.textMuted,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                  )
-                }
-              }
-            }
-
-            Surface(
-              shape = RoundedCornerShape(22.dp),
-              color = mbColors.bgCard,
-              border = BorderStroke(1.dp, mbColors.borderSubtle),
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .heightIn(min = 90.dp)
-                .clickable(onClick = onTogglePinnedOnly)
-                .testTag("pinned_only_card")
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "FILTER",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                    color = mbColors.textMuted
-                  )
-                  Text(
-                    text = if (uiState.pinnedOnly) "Active" else "Off",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (uiState.pinnedOnly) mbColors.emeraldText else mbColors.textMuted
-                  )
-                }
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "Pinned Only",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = mbColors.textPrimary
-                  )
-                  MobileBentoToggleSwitch(
-                    checked = uiState.pinnedOnly,
-                    onCheckedChange = onTogglePinnedOnly,
-                    contentDescription = "Filter pinned notes only",
-                    activeTrackColor = EmeraldAccent,
-                    modifier = Modifier.testTag("pinned_only_toggle")
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        // Horizontal Scrollable Folder Filter Pills
         item(key = "mb_folder_pills") {
           val folderNames = remember(uiState.folders) {
             listOf("All") + uiState.folders.map { it.name }
@@ -712,8 +435,36 @@ fun MobileBentoHomeScreen(
               .fillMaxWidth()
               .horizontalScroll(rememberScrollState())
               .padding(vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
+            Surface(
+              onClick = onTogglePinnedOnly,
+              shape = CircleShape,
+              color = if (uiState.pinnedOnly) VioletPrimary else mbColors.bgCard,
+              border = BorderStroke(1.dp, if (uiState.pinnedOnly) VioletSoft else mbColors.borderSubtle),
+              modifier = Modifier.testTag("pinned_only_toggle")
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                Icon(
+                  imageVector = if (uiState.pinnedOnly) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = "Filter pinned notes only",
+                  tint = if (uiState.pinnedOnly) Color.White else mbColors.textSecondary,
+                  modifier = Modifier.size(13.dp)
+                )
+                Text(
+                  text = "Pinned",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (uiState.pinnedOnly) Color.White else mbColors.textSecondary
+                )
+              }
+            }
+
             folderNames.forEach { folderName ->
               val active = uiState.activeFolder.equals(folderName, ignoreCase = true)
               Surface(
@@ -802,6 +553,8 @@ fun MobileBentoHomeScreen(
                 note = note,
                 cardSize = uiState.preferences.noteCardSize,
                 showWordCount = uiState.preferences.showWordCount,
+                hideFolderBadge = uiState.sectionFilter == NotesSectionFilter.ACTIVE &&
+                  !uiState.activeFolder.equals("All", ignoreCase = true),
                 isSelected = note.id in uiState.selectedNoteIds,
                 searchQuery = uiState.searchQuery,
                 onClick = { onNoteClick(note) },
@@ -831,6 +584,7 @@ fun MobileBentoHomeScreen(
     ) {
       MobileBentoSelectionActionBar(
         selectedCount = uiState.selectedNoteIds.size,
+        allPinned = allSelectedPinned,
         sectionFilter = uiState.sectionFilter,
         folders = uiState.folders.map { it.name },
         showColorMenu = showBatchColorMenu,
@@ -838,7 +592,7 @@ fun MobileBentoHomeScreen(
         onToggleColorMenu = { showBatchColorMenu = it },
         onToggleFolderMenu = { showBatchFolderMenu = it },
         onClear = onClearSelection,
-        onPin = { onBatchPin(true) },
+        onPin = { onBatchPin(!allSelectedPinned) },
         onSelectColor = {
           showBatchColorMenu = false
           onBatchColor(it)
@@ -1204,7 +958,7 @@ fun MobileBentoFoldersScreen(
                       Box {
                         IconButton(
                           onClick = { menuExpanded = true },
-                          modifier = Modifier.size(26.dp)
+                          modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                           Icon(
                             imageVector = Icons.Filled.MoreVert,
@@ -1465,6 +1219,7 @@ private fun MobileBentoSectionSubHeader(
 @Composable
 private fun MobileBentoSelectionActionBar(
   selectedCount: Int,
+  allPinned: Boolean,
   sectionFilter: NotesSectionFilter,
   folders: List<String>,
   showColorMenu: Boolean,
@@ -1525,7 +1280,11 @@ private fun MobileBentoSelectionActionBar(
           }
         } else {
           IconButton(onClick = onPin) {
-            Icon(Icons.Filled.PushPin, contentDescription = "Pin selected", tint = mbColors.textPrimary)
+            Icon(
+              imageVector = if (allPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+              contentDescription = if (allPinned) "Unpin selected" else "Pin selected",
+              tint = if (allPinned) VioletPrimary else mbColors.textPrimary
+            )
           }
 
           Box {

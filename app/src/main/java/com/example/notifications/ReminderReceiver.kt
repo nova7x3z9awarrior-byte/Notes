@@ -30,8 +30,10 @@ class ReminderReceiver : BroadcastReceiver() {
           backupManager = BackupManager(context.applicationContext)
         )
         val note = repository.getNoteById(noteId) ?: return@launch
-        repository.clearReminder(note.id)
-        if (note.trashed) return@launch
+        if (note.trashed) {
+          repository.clearReminder(note.id)
+          return@launch
+        }
 
         ReminderScheduler.ensureNotificationChannel(context)
         if (!ReminderScheduler.hasNotificationPermission(context)) return@launch
@@ -47,7 +49,7 @@ class ReminderReceiver : BroadcastReceiver() {
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = note.title.ifBlank { "My Notes Reminder" }
+        val title = if (note.locked) "Locked Note" else note.title.ifBlank { "My Notes Reminder" }
         val bodyText = when {
           note.locked -> "Protected note reminder"
           note.body.isNotBlank() -> note.body.replace('\n', ' ').take(140)
@@ -69,6 +71,7 @@ class ReminderReceiver : BroadcastReceiver() {
           .setContentIntent(contentPendingIntent)
           .build()
 
+        repository.clearReminder(note.id)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.notify(note.id.hashCode(), notification)
       } finally {

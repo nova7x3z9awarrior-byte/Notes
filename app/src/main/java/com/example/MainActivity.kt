@@ -58,9 +58,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppThemeStyle
 import com.example.notifications.ReminderScheduler
 import com.example.security.BiometricHelper
+import com.example.security.EncryptedMediaCoil
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.NotesSectionFilter
+import com.example.ui.PendingSecurityAction
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.components.MobileBentoFloatingFooter
 import com.example.ui.components.MobileBentoSpeedDialFab
@@ -91,12 +93,16 @@ class MainActivity : FragmentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    EncryptedMediaCoil.ensureInstalled(applicationContext)
     enableEdgeToEdge()
     handleReminderIntent(intent)
 
     setContent {
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
       val lifecycleOwner = LocalLifecycleOwner.current
+      var biometricAvailable by remember {
+        mutableStateOf(BiometricHelper.isBiometricAvailable(this@MainActivity))
+      }
 
       // Apply FLAG_SECURE screenshot shield dynamically (off by default so screenshots are allowed)
       LaunchedEffect(uiState.preferences.screenShieldEnabled) {
@@ -107,12 +113,15 @@ class MainActivity : FragmentActivity() {
         }
       }
 
-      // Auto-lock when app goes to background; clear temporary system-picker suppression on resume
+      // Auto-lock when app goes to background; refresh biometrics & clear temporary suppression on resume
       DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
           when (event) {
             Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
-            Lifecycle.Event.ON_RESUME -> viewModel.onAppResumed()
+            Lifecycle.Event.ON_RESUME -> {
+              viewModel.onAppResumed()
+              biometricAvailable = BiometricHelper.isBiometricAvailable(this@MainActivity)
+            }
             else -> Unit
           }
         }
@@ -160,7 +169,6 @@ class MainActivity : FragmentActivity() {
         val themeStyle = uiState.preferences.themeStyle
         val isModular = themeStyle == AppThemeStyle.MODULAR_TECH
         val accentColor = LocalBentoColors.current.accent
-        val biometricAvailable = remember { BiometricHelper.isBiometricAvailable(this@MainActivity) }
         val haptics = LocalHapticFeedback.current
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -169,6 +177,7 @@ class MainActivity : FragmentActivity() {
             enabled = !uiState.isAppLocked &&
               uiState.pendingUnlockNote == null &&
               uiState.pendingLockedBatchAction == null &&
+              uiState.pendingSecurityAction == null &&
               uiState.editingNote == null &&
               (
                 uiState.speedDialOpen ||
@@ -254,7 +263,6 @@ class MainActivity : FragmentActivity() {
                   onSearchQueryChange = { viewModel.updateSearchQuery(it) },
                   onSearchTypeChange = { viewModel.setSearchTypeFilter(it) },
                   onSearchColorChange = { viewModel.setSearchColorFilter(it) },
-                  onCycleHeroFolder = { viewModel.cycleHeroFolder() },
                   onTogglePinnedOnly = { viewModel.togglePinnedOnly() },
                   onSelectFolder = { viewModel.setFolderFilter(it) },
                   onEditProfilePhoto = requestEditProfilePhoto,
@@ -325,13 +333,13 @@ class MainActivity : FragmentActivity() {
                 onToggleWordCount = { viewModel.toggleShowWordCount() },
                 onSelectCardSize = { viewModel.setNoteCardSize(it) },
                 onSelectTextSize = { viewModel.setEditorTextSize(it) },
-                onEditProfilePhoto = requestEditProfilePhoto,
-                onRemoveProfilePhoto = { viewModel.removeProfilePhoto() },
                 onSetupPin = { pin -> viewModel.setPinLock(pin) },
-                onDisablePin = { viewModel.disableAppLock() },
+                onDisablePin = { viewModel.requestDisableAppLock() },
+                onRequestChangePin = { viewModel.requestChangePin() },
                 onToggleBiometric = { viewModel.toggleBiometric(it) },
                 onToggleLockOnBackground = { viewModel.toggleLockOnBackground(it) },
                 onToggleScreenShield = { viewModel.toggleScreenShield(it) },
+                onRequestExportDialog = { viewModel.requestExportBackupFlow() },
                 onRequestExport = { password ->
                   pendingExportPassword = password
                   viewModel.suppressLockForSystemPicker()
@@ -342,13 +350,16 @@ class MainActivity : FragmentActivity() {
                   viewModel.suppressLockForSystemPicker()
                   importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
-                onResetSampleNotes = { viewModel.resetSampleNotes() },
               )
             }
 
+            val showCreateFab =
+              uiState.activeTab == MainTab.HOME &&
+                uiState.sectionFilter == NotesSectionFilter.ACTIVE
+
             // Speed-Dial Scrim Backdrop
             AnimatedVisibility(
-              visible = uiState.speedDialOpen,
+              visible = uiState.speedDialOpen && showCreateFab,
               enter = fadeIn(),
               exit = fadeOut()
             ) {
@@ -363,25 +374,28 @@ class MainActivity : FragmentActivity() {
               )
             }
 
-            // Floating '+' Speed-Dial FAB & Bottom Pill Dock
+            // Floating '+' Speed-Dial FAB (Notes home only) & Bottom Pill Dock
             if (uiState.editingNote == null &&
               uiState.pendingUnlockNote == null &&
-              uiState.pendingLockedBatchAction == null
+              uiState.pendingLockedBatchAction == null &&
+              uiState.pendingSecurityAction == null
             ) {
               when (themeStyle) {
                 AppThemeStyle.MOBILE_BENTO -> {
-                  MobileBentoSpeedDialFab(
-                    isOpen = uiState.speedDialOpen,
-                    onToggle = {
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
-                    },
-                    onSelectMode = { mode ->
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.startNewNote(mode)
-                    },
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                  )
+                  if (showCreateFab) {
+                    MobileBentoSpeedDialFab(
+                      isOpen = uiState.speedDialOpen,
+                      onToggle = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
+                      },
+                      onSelectMode = { mode ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.startNewNote(mode)
+                      },
+                      modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                  }
 
                   MobileBentoFloatingFooter(
                     activeTab = uiState.activeTab,
@@ -394,18 +408,20 @@ class MainActivity : FragmentActivity() {
                 }
 
                 AppThemeStyle.MODULAR_TECH -> {
-                  ModularSpeedDialFab(
-                    isOpen = uiState.speedDialOpen,
-                    onToggle = {
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
-                    },
-                    onSelectMode = { mode ->
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.startNewNote(mode)
-                    },
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                  )
+                  if (showCreateFab) {
+                    ModularSpeedDialFab(
+                      isOpen = uiState.speedDialOpen,
+                      onToggle = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
+                      },
+                      onSelectMode = { mode ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.startNewNote(mode)
+                      },
+                      modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                  }
 
                   ModularBottomDock(
                     activeTab = uiState.activeTab,
@@ -418,18 +434,20 @@ class MainActivity : FragmentActivity() {
                 }
 
                 AppThemeStyle.BENTO_STUDIO -> {
-                  SpeedDialFab(
-                    isOpen = uiState.speedDialOpen,
-                    onToggle = {
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
-                    },
-                    onSelectMode = { mode ->
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      viewModel.startNewNote(mode)
-                    },
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                  )
+                  if (showCreateFab) {
+                    SpeedDialFab(
+                      isOpen = uiState.speedDialOpen,
+                      onToggle = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setSpeedDialOpen(!uiState.speedDialOpen)
+                      },
+                      onSelectMode = { mode ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.startNewNote(mode)
+                      },
+                      modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                  }
 
                   FloatingPillNavBar(
                     activeTab = uiState.activeTab,
@@ -450,14 +468,15 @@ class MainActivity : FragmentActivity() {
               exit = slideOutVertically { it } + fadeOut(),
             ) {
               uiState.editingNote?.let { note ->
-                val liveReminder = uiState.allNotes.firstOrNull { it.id == note.id }?.reminderAtMillis
-                  ?: note.reminderAtMillis
+                val liveNoteInVault = uiState.allNotes.firstOrNull { it.id == note.id }
+                val liveReminder = if (liveNoteInVault != null) liveNoteInVault.reminderAtMillis else note.reminderAtMillis
                 NoteEditorSheet(
                   initialNote = note,
                   liveReminderAtMillis = liveReminder,
                   folders = uiState.folders,
                   editorTextSize = uiState.preferences.editorTextSize,
                   appLockEnabled = uiState.preferences.appLockEnabled,
+                  isAppLocked = uiState.isAppLocked,
                   onLaunchingSystemPicker = { viewModel.suppressLockForSystemPicker() },
                   onSaveAndAutoSync = { updated, showToast -> viewModel.saveNote(updated, showToast) },
                   onClose = { viewModel.closeEditor() },
@@ -525,6 +544,40 @@ class MainActivity : FragmentActivity() {
                 subtitle = "Enter PIN to modify protected note(s)",
                 onCancel = { viewModel.dismissPendingLockedBatchAction() }
               )
+            }
+
+            // Sensitive Security/Backup Action Gate
+            uiState.pendingSecurityAction?.let { secAction ->
+              if (!uiState.isAppLocked) {
+                BackHandler { viewModel.dismissPendingSecurityAction() }
+                val gateSubtitle = when (secAction) {
+                  PendingSecurityAction.DisableAppLock -> "Enter PIN to disable App Lock"
+                  PendingSecurityAction.OpenChangePinDialog -> "Enter current PIN to change PIN"
+                  PendingSecurityAction.ExportBackup -> "Enter PIN to export backup"
+                  is PendingSecurityAction.ReplaceImport -> "Enter PIN to replace existing notes"
+                }
+                LockScreen(
+                  biometricAvailable = biometricAvailable,
+                  biometricEnabled = uiState.preferences.biometricEnabled,
+                  expectedPinLength = uiState.preferences.pinLength,
+                  failedAttempts = uiState.preferences.pinFailedAttempts,
+                  lockoutUntilMillis = uiState.preferences.pinLockoutUntilMillis,
+                  onFailedAttemptRecorded = { attempts, until -> viewModel.recordFailedPinAttempt(attempts, until) },
+                  onResetAttempts = { viewModel.resetPinAttempts() },
+                  onVerifyPin = { pin -> viewModel.verifyPin(pin) },
+                  onUnlocked = { viewModel.confirmPendingSecurityAction() },
+                  onRequestBiometric = {
+                    BiometricHelper.authenticate(
+                      activity = this@MainActivity,
+                      title = "Verify Identity",
+                      onSuccess = { viewModel.confirmPendingSecurityAction() },
+                      onError = { msg -> viewModel.showToast(msg) }
+                    )
+                  },
+                  subtitle = gateSubtitle,
+                  onCancel = { viewModel.dismissPendingSecurityAction() }
+                )
+              }
             }
 
           // App-Wide Lock Screen Overlay (preserves underlying editor/UI state)

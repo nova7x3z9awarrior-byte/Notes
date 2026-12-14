@@ -54,6 +54,13 @@ sealed interface PendingLockedBatchAction {
   data object EmptyTrash : PendingLockedBatchAction
 }
 
+sealed interface PendingSecurityAction {
+  data object DisableAppLock : PendingSecurityAction
+  data object OpenChangePinDialog : PendingSecurityAction
+  data object ExportBackup : PendingSecurityAction
+  data class ReplaceImport(val rawJson: String, val password: String?) : PendingSecurityAction
+}
+
 data class MyNotesUiState(
   val allNotes: List<NoteItem> = emptyList(),
   val folders: List<FolderItem> = emptyList(),
@@ -69,10 +76,12 @@ data class MyNotesUiState(
   val selectedNoteIds: Set<String> = emptySet(),
   val speedDialOpen: Boolean = false,
   val editingNote: NoteItem? = null,
-  val storageBytes: Long = 0L,
   val isAppLocked: Boolean = false,
   val pendingUnlockNote: NoteItem? = null,
   val pendingLockedBatchAction: PendingLockedBatchAction? = null,
+  val pendingSecurityAction: PendingSecurityAction? = null,
+  val openSetPinDialogTrigger: Int = 0,
+  val openExportDialogTrigger: Int = 0,
   val pendingImportJson: String? = null,
   val showImportPasswordDialog: Boolean = false,
   val showImportStrategyDialog: Boolean = false,
@@ -99,10 +108,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedNoteIds = MutableStateFlow<Set<String>>(emptySet())
   private val _speedDialOpen = MutableStateFlow(false)
   private val _editingNote = MutableStateFlow<NoteItem?>(null)
-  private val _storageBytes = MutableStateFlow(0L)
   private val _isAppLocked = MutableStateFlow(false)
   private val _pendingUnlockNote = MutableStateFlow<NoteItem?>(null)
   private val _pendingLockedBatchAction = MutableStateFlow<PendingLockedBatchAction?>(null)
+  private val _pendingSecurityAction = MutableStateFlow<PendingSecurityAction?>(null)
+  private val _openSetPinDialogTrigger = MutableStateFlow(0)
+  private val _openExportDialogTrigger = MutableStateFlow(0)
   private val _pendingImportJson = MutableStateFlow<String?>(null)
   private val _showImportPasswordDialog = MutableStateFlow(false)
   private val _showImportStrategyDialog = MutableStateFlow(false)
@@ -141,12 +152,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val id: Long = 0L,
   )
 
+  private data class SecurityDialogBundle(
+    val pendingSecurityAction: PendingSecurityAction? = null,
+    val openSetPinDialogTrigger: Int = 0,
+    val openExportDialogTrigger: Int = 0,
+  )
+
   private data class ExtraUiBundle(
     val editingNote: NoteItem? = null,
-    val storageBytes: Long = 0L,
     val isAppLocked: Boolean = false,
     val pendingUnlockNote: NoteItem? = null,
     val pendingLockedBatchAction: PendingLockedBatchAction? = null,
+    val security: SecurityDialogBundle = SecurityDialogBundle(),
     val pendingImportJson: String? = null,
     val showImportPasswordDialog: Boolean = false,
     val showImportStrategyDialog: Boolean = false,
@@ -181,30 +198,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ToastBundle(msg, action, id)
   }
 
+  private val securityDialogBundleFlow = combine(
+    _pendingSecurityAction,
+    _openSetPinDialogTrigger,
+    _openExportDialogTrigger,
+  ) { pendingSec, pinTrig, exportTrig ->
+    SecurityDialogBundle(pendingSec, pinTrig, exportTrig)
+  }
+
   private val extraBundleFlow = combine(
-    combine(_editingNote, _storageBytes, _isAppLocked, _pendingUnlockNote, _pendingLockedBatchAction) {
-        editing, bytes, locked, pendingNote, pendingBatch ->
-      Penta(editing, bytes, locked, pendingNote, pendingBatch)
+    combine(_editingNote, _isAppLocked, _pendingUnlockNote, _pendingLockedBatchAction) {
+        editing, locked, pendingNote, pendingBatch ->
+      Quad(editing, locked, pendingNote, pendingBatch)
     },
     combine(
+      securityDialogBundleFlow,
       _pendingImportJson,
       _showImportPasswordDialog,
       _showImportStrategyDialog,
       toastBundleFlow
-    ) { pJson, pPwd, pStrat, toast ->
-      Quad(pJson, pPwd, pStrat, toast)
+    ) { sec, pJson, pPwd, pStrat, toast ->
+      Penta(sec, pJson, pPwd, pStrat, toast)
     }
   ) { lockSlice, miscSlice ->
     ExtraUiBundle(
       editingNote = lockSlice.first,
-      storageBytes = lockSlice.second,
-      isAppLocked = lockSlice.third,
-      pendingUnlockNote = lockSlice.fourth,
-      pendingLockedBatchAction = lockSlice.fifth,
-      pendingImportJson = miscSlice.first,
-      showImportPasswordDialog = miscSlice.second,
-      showImportStrategyDialog = miscSlice.third,
-      toast = miscSlice.fourth,
+      isAppLocked = lockSlice.second,
+      pendingUnlockNote = lockSlice.third,
+      pendingLockedBatchAction = lockSlice.fourth,
+      security = miscSlice.first,
+      pendingImportJson = miscSlice.second,
+      showImportPasswordDialog = miscSlice.third,
+      showImportStrategyDialog = miscSlice.fourth,
+      toast = miscSlice.fifth,
     )
   }
 
@@ -237,10 +263,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       selectedNoteIds = search.selectedNoteIds,
       speedDialOpen = search.speedDialOpen,
       editingNote = extra.editingNote,
-      storageBytes = extra.storageBytes,
       isAppLocked = extra.isAppLocked,
       pendingUnlockNote = extra.pendingUnlockNote,
       pendingLockedBatchAction = extra.pendingLockedBatchAction,
+      pendingSecurityAction = extra.security.pendingSecurityAction,
+      openSetPinDialogTrigger = extra.security.openSetPinDialogTrigger,
+      openExportDialogTrigger = extra.security.openExportDialogTrigger,
       pendingImportJson = extra.pendingImportJson,
       showImportPasswordDialog = extra.showImportPasswordDialog,
       showImportStrategyDialog = extra.showImportStrategyDialog,
@@ -279,18 +307,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       isAuthInitialized = true
       val allNotes = repository.getAllNotesSnapshot()
       ReminderScheduler.rescheduleAll(getApplication(), allNotes)
-      refreshStorageBytes()
       pendingNotificationNoteId?.let { id ->
         if (!_isAppLocked.value) {
           openNoteById(id)
         }
       }
-    }
-  }
-
-  fun refreshStorageBytes() {
-    viewModelScope.launch {
-      _storageBytes.value = repository.calculateStorageBytes()
     }
   }
 
@@ -322,12 +343,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _speedDialOpen.value = false
     _selectedNoteIds.value = emptySet()
     _activeTab.value = tab
-    if (tab == MainTab.FOLDERS) {
-      refreshStorageBytes()
-    }
   }
 
   fun openSection(section: NotesSectionFilter) {
+    _speedDialOpen.value = false
     _sectionFilter.value = section
     _selectedNoteIds.value = emptySet()
     _activeTab.value = MainTab.HOME
@@ -335,12 +354,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setFolderFilter(folder: String) {
     _activeFolder.value = folder
-  }
-
-  fun cycleHeroFolder() {
-    val folders = listOf("All") + uiState.value.folders.map { it.name }
-    val current = folders.indexOf(_activeFolder.value)
-    _activeFolder.value = folders[(current + 1) % folders.size]
   }
 
   fun togglePinnedOnly() {
@@ -451,19 +464,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun closeEditor() {
     _editingNote.value = null
-    refreshStorageBytes()
   }
 
+  private fun isMeaningfulNote(note: NoteItem): Boolean =
+    note.title.trim().isNotEmpty() ||
+      note.body.isNotBlank() ||
+      note.checklist.any { it.text.isNotBlank() } ||
+      !note.mediaPath.isNullOrBlank() ||
+      note.attachments.isNotEmpty() ||
+      note.reminderAtMillis != null
+
   fun saveNote(note: NoteItem, showConfirmation: Boolean = true) {
+    if (note.decryptionError) return
     viewModelScope.launch {
       val trimmedTitle = note.title.trim()
       val existsInVault = uiState.value.allNotes.any { it.id == note.id }
-      val isMeaningful = trimmedTitle.isNotEmpty() ||
-        note.body.isNotBlank() ||
-        note.checklist.any { it.text.isNotBlank() } ||
-        !note.mediaPath.isNullOrBlank() ||
-        note.attachments.isNotEmpty() ||
-        note.reminderAtMillis != null
+      val isMeaningful = isMeaningfulNote(note)
 
       // Skip saving completely blank brand-new drafts, but ALWAYS save edits to existing notes
       if (!isMeaningful && !existsInVault) return@launch
@@ -473,7 +489,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       )
       repository.saveNote(finalNote)
       ReminderScheduler.scheduleNoteReminder(getApplication(), finalNote)
-      refreshStorageBytes()
       if (showConfirmation) showToast("Saved locally")
     }
   }
@@ -481,7 +496,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun duplicateNote(note: NoteItem) {
     viewModelScope.launch {
       repository.duplicateNote(note)
-      refreshStorageBytes()
       showToast("Note copied")
     }
   }
@@ -495,9 +509,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun moveSingleNoteToTrash(note: NoteItem) {
     viewModelScope.launch {
-      lastTrashedSnapshots = listOf(note)
-      repository.moveToTrash(listOf(note))
-      ReminderScheduler.cancelNoteReminder(getApplication(), note.id)
+      val existsInVault = uiState.value.allNotes.any { it.id == note.id }
+      if (!existsInVault && !isMeaningfulNote(note)) {
+        _editingNote.value = null
+        return@launch
+      }
+      val normalized = if (!note.decryptionError) {
+        val clean = note.copy(title = note.title.trim().ifEmpty { "Untitled Note" })
+        repository.saveNote(clean)
+        clean
+      } else {
+        note
+      }
+      lastTrashedSnapshots = listOf(normalized)
+      repository.moveToTrash(listOf(normalized))
+      ReminderScheduler.cancelNoteReminder(getApplication(), normalized.id)
       _editingNote.value = null
       showToast("Moved to Trash", actionLabel = "Undo")
     }
@@ -505,9 +531,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun archiveSingleNote(note: NoteItem) {
     viewModelScope.launch {
-      repository.batchSetArchived(listOf(note), !note.archived)
+      val existsInVault = uiState.value.allNotes.any { it.id == note.id }
+      if (!existsInVault && !isMeaningfulNote(note)) {
+        _editingNote.value = null
+        return@launch
+      }
+      val normalized = if (!note.decryptionError) {
+        val clean = note.copy(title = note.title.trim().ifEmpty { "Untitled Note" })
+        repository.saveNote(clean)
+        clean
+      } else {
+        note
+      }
+      repository.batchSetArchived(listOf(normalized), !normalized.archived)
       _editingNote.value = null
-      showToast(if (!note.archived) "Archived" else "Unarchived")
+      showToast(if (!normalized.archived) "Archived" else "Unarchived")
     }
   }
 
@@ -526,7 +564,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       ReminderScheduler.cancelNoteReminder(getApplication(), note.id)
       repository.deletePermanently(listOf(note))
       _editingNote.value = null
-      refreshStorageBytes()
       showToast("Deleted permanently")
     }
   }
@@ -584,7 +621,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         action.notes.forEach { ReminderScheduler.cancelNoteReminder(getApplication(), it.id) }
         repository.deletePermanently(action.notes)
         clearSelection()
-        refreshStorageBytes()
         showToast("Deleted permanently")
       }
       PendingLockedBatchAction.EmptyTrash -> {
@@ -593,7 +629,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           ReminderScheduler.cancelNoteReminder(getApplication(), it.id)
         }
         repository.emptyTrash()
-        refreshStorageBytes()
         showToast("Trash emptied")
       }
     }
@@ -746,6 +781,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { preferencesStore.setEditorTextSize(size) }
   }
 
+  private fun isPinLockActive(): Boolean {
+    val prefs = uiState.value.preferences
+    return prefs.appLockEnabled && prefs.pinHash.isNotBlank()
+  }
+
+  fun requestDisableAppLock() {
+    if (isPinLockActive()) {
+      _pendingSecurityAction.value = PendingSecurityAction.DisableAppLock
+    } else {
+      disableAppLock()
+    }
+  }
+
+  fun requestChangePin() {
+    if (isPinLockActive()) {
+      _pendingSecurityAction.value = PendingSecurityAction.OpenChangePinDialog
+    } else {
+      _openSetPinDialogTrigger.value = _openSetPinDialogTrigger.value + 1
+    }
+  }
+
+  fun requestExportBackupFlow() {
+    if (isPinLockActive()) {
+      _pendingSecurityAction.value = PendingSecurityAction.ExportBackup
+    } else {
+      _openExportDialogTrigger.value = _openExportDialogTrigger.value + 1
+    }
+  }
+
+  fun confirmPendingSecurityAction() {
+    val action = _pendingSecurityAction.value ?: return
+    _pendingSecurityAction.value = null
+    when (action) {
+      PendingSecurityAction.DisableAppLock -> disableAppLock()
+      PendingSecurityAction.OpenChangePinDialog -> {
+        _openSetPinDialogTrigger.value = _openSetPinDialogTrigger.value + 1
+      }
+      PendingSecurityAction.ExportBackup -> {
+        _openExportDialogTrigger.value = _openExportDialogTrigger.value + 1
+      }
+      is PendingSecurityAction.ReplaceImport -> {
+        executeImport(action.rawJson, action.password, replaceExisting = true)
+      }
+    }
+  }
+
+  fun dismissPendingSecurityAction() {
+    _pendingSecurityAction.value = null
+  }
+
   fun setPinLock(pin: String) {
     viewModelScope.launch {
       val salt = CryptoManager.generateSaltHex()
@@ -888,12 +973,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _pendingImportJson.value = null
     _cachedImportPassword = null
 
+    if (replaceExisting && requiresLockForNotes(uiState.value.allNotes)) {
+      _pendingSecurityAction.value = PendingSecurityAction.ReplaceImport(raw, pwd)
+      return
+    }
+    executeImport(raw, pwd, replaceExisting)
+  }
+
+  private fun executeImport(raw: String, pwd: String?, replaceExisting: Boolean) {
     viewModelScope.launch {
       when (val res = repository.importBackupJson(raw, pwd, replaceExisting)) {
         is ImportResult.Success -> {
           val allNotes = repository.getAllNotesSnapshot()
           ReminderScheduler.rescheduleAll(getApplication(), allNotes)
-          refreshStorageBytes()
           showToast("Imported ${res.importedNotesCount} notes")
         }
         is ImportResult.Error -> showToast(res.message)
@@ -907,17 +999,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _cachedImportPassword = null
     _showImportPasswordDialog.value = false
     _showImportStrategyDialog.value = false
-  }
-
-  fun resetSampleNotes() {
-    viewModelScope.launch {
-      uiState.value.allNotes.forEach { ReminderScheduler.cancelNoteReminder(getApplication(), it.id) }
-      repository.resetSampleNotes()
-      _activeFolder.value = "All"
-      _sectionFilter.value = NotesSectionFilter.ACTIVE
-      refreshStorageBytes()
-      showToast("Sample notes restored")
-    }
   }
 
   suspend fun importPickedImage(uri: Uri): String? = repository.copyImageUriToPrivateStorage(uri)

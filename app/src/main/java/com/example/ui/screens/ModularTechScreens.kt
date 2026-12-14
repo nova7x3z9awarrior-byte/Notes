@@ -37,19 +37,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
@@ -88,23 +88,17 @@ import com.example.R
 import com.example.data.model.DEFAULT_FOLDER_NAME
 import com.example.data.model.NoteColorTag
 import com.example.data.model.NoteItem
-import com.example.data.model.NoteMode
 import com.example.data.repository.NotesRepository
 import com.example.ui.MyNotesUiState
 import com.example.ui.NotesSectionFilter
 import com.example.ui.SearchTypeFilter
 import com.example.ui.components.EditableProfileAvatar
-import com.example.ui.components.HatchedProgressBar
 import com.example.ui.components.ModularNoteCard
-import com.example.ui.components.ModularSegmentedSwitch
-import com.example.ui.components.dotMatrixBackground
 import com.example.ui.components.stretchOverscroll
 import com.example.ui.theme.DotGothic16FontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalModularColors
 import com.example.ui.theme.SpaceMonoFontFamily
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 @Composable
 fun ModularHomeScreen(
@@ -142,7 +136,6 @@ fun ModularHomeScreen(
   }
 
   val totalActiveCount = sectionNotes.size
-  val pinnedActiveCount = sectionNotes.count { it.pinned }
 
   val filteredNotes = remember(
     sectionNotes,
@@ -184,7 +177,6 @@ fun ModularHomeScreen(
   val noteRows = remember(filteredNotes) { filteredNotes.chunked(2) }
   var showEmptyTrashConfirm by remember { mutableStateOf(false) }
   var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-  var showQuickFolderMenu by remember { mutableStateOf(false) }
   var showBatchColorMenu by remember { mutableStateOf(false) }
   var showBatchFolderMenu by remember { mutableStateOf(false) }
 
@@ -193,6 +185,10 @@ fun ModularHomeScreen(
       showBatchColorMenu = false
       showBatchFolderMenu = false
     }
+  }
+  val allSelectedPinned = remember(uiState.selectedNoteIds, uiState.allNotes) {
+    val selected = uiState.allNotes.filter { it.id in uiState.selectedNoteIds }
+    selected.isNotEmpty() && selected.all { it.pinned }
   }
 
   Box(
@@ -250,26 +246,55 @@ fun ModularHomeScreen(
                   )
                 }
               )
-              Text(
-                text = "My Notes",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = modColors.textPrimary,
-                letterSpacing = (-0.4).sp
-              )
+              Column {
+                Text(
+                  text = "My Notes",
+                  fontSize = 20.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = modColors.textPrimary,
+                  letterSpacing = (-0.4).sp
+                )
+                val isDefaultView = uiState.activeFolder == "All" &&
+                  !uiState.pinnedOnly &&
+                  uiState.searchQuery.isBlank() &&
+                  uiState.searchTypeFilter == SearchTypeFilter.ALL &&
+                  uiState.searchColorFilter == null
+                val subtitleText = if (isDefaultView) {
+                  "$totalActiveCount ${if (totalActiveCount == 1) "note" else "notes"}"
+                } else {
+                  "${filteredNotes.size} of $totalActiveCount"
+                }
+                Text(
+                  text = subtitleText,
+                  fontFamily = SpaceMonoFontFamily,
+                  fontSize = 11.sp,
+                  color = modColors.textMuted
+                )
+              }
             }
 
-            Surface(
-              onClick = onToggleSearch,
-              shape = CircleShape,
-              color = if (uiState.searchVisible) modColors.pillActiveBg else modColors.card,
-              border = if (uiState.searchVisible) null else BorderStroke(1.dp, modColors.borderSubtle),
+            Box(
               modifier = Modifier
-                .size(44.dp)
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("header_search_button")
+                .clip(CircleShape)
+                .clickable(onClick = onToggleSearch)
+                .testTag("header_search_button"),
+              contentAlignment = Alignment.Center
             ) {
-              Box(contentAlignment = Alignment.Center) {
+              Box(
+                modifier = Modifier
+                  .size(44.dp)
+                  .clip(CircleShape)
+                  .background(if (uiState.searchVisible) modColors.pillActiveBg else modColors.card)
+                  .then(
+                    if (uiState.searchVisible) {
+                      Modifier
+                    } else {
+                      Modifier.border(1.dp, modColors.borderSubtle, CircleShape)
+                    }
+                  ),
+                contentAlignment = Alignment.Center
+              ) {
                 Icon(
                   imageVector = Icons.Filled.Search,
                   contentDescription = "Toggle search",
@@ -400,206 +425,8 @@ fun ModularHomeScreen(
         }
       }
 
-      // 3. Overview Section (Total Notes + Quick Folder, Pinned Notes + Pinned Only OFF/ON, Folder Pills)
+      // 3. Compact Pinned & Folder Filter Pills
       if (uiState.sectionFilter == NotesSectionFilter.ACTIVE) {
-        item(key = "modular_overview_summary") {
-          Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = modColors.card,
-            border = BorderStroke(1.dp, modColors.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .dotMatrixBackground(modColors.dotPattern, spacingDp = 12.dp, radiusDp = 0.45.dp)
-                .padding(18.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = "TOTAL NOTES",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  letterSpacing = 0.9.sp,
-                  color = modColors.textSecondary
-                )
-                Row(
-                  verticalAlignment = Alignment.Bottom,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                  Text(
-                    text = totalActiveCount.toString(),
-                    fontFamily = DotGothic16FontFamily,
-                    fontSize = 40.sp,
-                    lineHeight = 40.sp,
-                    color = modColors.textPrimary
-                  )
-                  Text(
-                    text = if (uiState.activeFolder == "All" && !uiState.pinnedOnly && uiState.searchQuery.isBlank()) {
-                      "all folders"
-                    } else {
-                      "${filteredNotes.size} shown"
-                    },
-                    fontSize = 12.sp,
-                    color = modColors.textMuted,
-                    modifier = Modifier.padding(bottom = 5.dp)
-                  )
-                }
-              }
-
-              Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                Text(
-                  text = "QUICK FOLDER",
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  letterSpacing = 0.8.sp,
-                  color = modColors.textMuted
-                )
-                Box {
-                  Surface(
-                    onClick = { showQuickFolderMenu = true },
-                    shape = CircleShape,
-                    color = modColors.cardElevated,
-                    border = BorderStroke(1.dp, modColors.borderStrong),
-                    modifier = Modifier.testTag("hero_folder_cycle_button")
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                      Text(
-                        text = if (uiState.activeFolder == "All") "All Folders" else uiState.activeFolder,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = modColors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                      Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Quick folder selector",
-                        tint = modColors.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                      )
-                    }
-                  }
-
-                  DropdownMenu(
-                    expanded = showQuickFolderMenu,
-                    onDismissRequest = { showQuickFolderMenu = false }
-                  ) {
-                    (listOf("All") + uiState.folders.map { it.name }).forEach { folderName ->
-                      DropdownMenuItem(
-                        text = { Text(if (folderName == "All") "All Folders" else folderName) },
-                        onClick = {
-                          showQuickFolderMenu = false
-                          onSelectFolder(folderName)
-                        }
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        item(key = "modular_overview_row") {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            Surface(
-              shape = RoundedCornerShape(24.dp),
-              color = modColors.card,
-              border = BorderStroke(1.dp, modColors.borderSubtle),
-              modifier = Modifier
-                .weight(1f)
-                .height(92.dp)
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "Pinned Notes",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = modColors.textSecondary
-                  )
-                  Box(
-                    modifier = Modifier
-                      .size(8.dp)
-                      .clip(CircleShape)
-                      .background(modColors.accentRed)
-                  )
-                }
-                Text(
-                  text = pinnedActiveCount.toString(),
-                  fontFamily = DotGothic16FontFamily,
-                  fontSize = 28.sp,
-                  lineHeight = 30.sp,
-                  color = modColors.textPrimary
-                )
-              }
-            }
-
-            Surface(
-              shape = RoundedCornerShape(24.dp),
-              color = modColors.card,
-              border = BorderStroke(1.dp, modColors.borderSubtle),
-              modifier = Modifier
-                .weight(1f)
-                .height(92.dp)
-                .testTag("pinned_only_card")
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "Pinned Only",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = modColors.textSecondary
-                  )
-                  Icon(
-                    imageVector = Icons.Filled.PushPin,
-                    contentDescription = null,
-                    tint = modColors.textMuted,
-                    modifier = Modifier.size(14.dp)
-                  )
-                }
-                ModularSegmentedSwitch(
-                  checked = uiState.pinnedOnly,
-                  onToggle = onTogglePinnedOnly,
-                  modifier = Modifier.testTag("pinned_only_toggle")
-                )
-              }
-            }
-          }
-        }
-
         item(key = "modular_folder_pills") {
           val folderNames = remember(uiState.folders) {
             listOf("All") + uiState.folders.map { it.name }
@@ -608,8 +435,36 @@ fun ModularHomeScreen(
             modifier = Modifier
               .fillMaxWidth()
               .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
+            Surface(
+              onClick = onTogglePinnedOnly,
+              shape = CircleShape,
+              color = if (uiState.pinnedOnly) modColors.accentRed else modColors.card,
+              border = if (uiState.pinnedOnly) null else BorderStroke(1.dp, modColors.borderSubtle),
+              modifier = Modifier.testTag("pinned_only_toggle")
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                Icon(
+                  imageVector = if (uiState.pinnedOnly) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = "Filter pinned notes only",
+                  tint = if (uiState.pinnedOnly) Color.White else modColors.textSecondary,
+                  modifier = Modifier.size(13.dp)
+                )
+                Text(
+                  text = "Pinned",
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (uiState.pinnedOnly) Color.White else modColors.textSecondary
+                )
+              }
+            }
+
             folderNames.forEach { folderName ->
               val active = uiState.activeFolder.equals(folderName, ignoreCase = true)
               Surface(
@@ -696,6 +551,8 @@ fun ModularHomeScreen(
                 note = note,
                 cardSize = uiState.preferences.noteCardSize,
                 showWordCount = uiState.preferences.showWordCount,
+                hideFolderBadge = uiState.sectionFilter == NotesSectionFilter.ACTIVE &&
+                  !uiState.activeFolder.equals("All", ignoreCase = true),
                 isSelected = note.id in uiState.selectedNoteIds,
                 searchQuery = uiState.searchQuery,
                 onClick = { onNoteClick(note) },
@@ -725,6 +582,7 @@ fun ModularHomeScreen(
     ) {
       ModularSelectionActionBar(
         selectedCount = uiState.selectedNoteIds.size,
+        allPinned = allSelectedPinned,
         sectionFilter = uiState.sectionFilter,
         folders = uiState.folders.map { it.name },
         showColorMenu = showBatchColorMenu,
@@ -732,7 +590,7 @@ fun ModularHomeScreen(
         onToggleColorMenu = { showBatchColorMenu = it },
         onToggleFolderMenu = { showBatchFolderMenu = it },
         onClear = onClearSelection,
-        onPin = { onBatchPin(true) },
+        onPin = { onBatchPin(!allSelectedPinned) },
         onSelectColor = {
           showBatchColorMenu = false
           onBatchColor(it)
@@ -809,7 +667,7 @@ fun ModularFoldersScreen(
   modifier: Modifier = Modifier,
 ) {
   val modColors = LocalModularColors.current
-  var newFolderName by remember { mutableStateOf("") }
+  var showCreateDialog by remember { mutableStateOf(false) }
   var renameTarget by remember { mutableStateOf<String?>(null) }
   var deleteTarget by remember { mutableStateOf<String?>(null) }
 
@@ -848,108 +706,52 @@ fun ModularFoldersScreen(
     ) {
       item(key = "modular_folders_header") {
         Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          Box(
-            modifier = Modifier
-              .size(10.dp)
-              .shadow(8.dp, CircleShape, ambientColor = modColors.accentRed, spotColor = modColors.accentRed)
-              .clip(CircleShape)
-              .background(modColors.accentRed)
-          )
-          Text(
-            text = "Folders",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = modColors.textPrimary
-          )
-        }
-      }
-
-      // Inline New Folder Creation Card
-      item(key = "new_folder_bar") {
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          color = modColors.card,
-          border = BorderStroke(1.dp, modColors.borderSubtle),
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
         ) {
           Row(
-            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Surface(
-              shape = CircleShape,
-              color = modColors.cardElevated,
-              border = BorderStroke(1.dp, modColors.borderStrong),
+            Box(
               modifier = Modifier
-                .weight(1f)
-                .height(40.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.CenterStart
-              ) {
-                if (newFolderName.isEmpty()) {
-                  Text(
-                    text = "New folder name...",
-                    color = modColors.textMuted,
-                    fontSize = 13.5.sp
-                  )
-                }
-                BasicTextField(
-                  value = newFolderName,
-                  onValueChange = { if (it.length <= 22) newFolderName = it },
-                  singleLine = true,
-                  cursorBrush = SolidColor(modColors.accentRed),
-                  textStyle = TextStyle(
-                    fontFamily = InterFontFamily,
-                    fontSize = 13.5.sp,
-                    color = modColors.textPrimary
-                  ),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("new_folder_input")
-                )
-              }
-            }
+                .size(10.dp)
+                .shadow(8.dp, CircleShape, ambientColor = modColors.accentRed, spotColor = modColors.accentRed)
+                .clip(CircleShape)
+                .background(modColors.accentRed)
+            )
+            Text(
+              text = "Folders",
+              fontSize = 22.sp,
+              fontWeight = FontWeight.Bold,
+              color = modColors.textPrimary
+            )
+          }
 
-            Surface(
-              onClick = {
-                val trimmed = newFolderName.trim()
-                if (trimmed.isNotEmpty()) {
-                  onCreateFolder(trimmed)
-                  newFolderName = ""
-                }
-              },
-              shape = CircleShape,
-              color = modColors.accentRed,
-              modifier = Modifier
-                .height(40.dp)
-                .testTag("new_folder_button")
+          Surface(
+            onClick = { showCreateDialog = true },
+            shape = CircleShape,
+            color = modColors.accentRed,
+            modifier = Modifier.testTag("new_folder_button")
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.CreateNewFolder,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(16.dp)
-                )
-                Text(
-                  text = "Add",
-                  color = Color.White,
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.Bold
-                )
-              }
+              Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(14.dp)
+              )
+              Text(
+                text = "Folder",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+              )
             }
           }
         }
@@ -1019,7 +821,7 @@ fun ModularFoldersScreen(
                       Box {
                         IconButton(
                           onClick = { menuExpanded = true },
-                          modifier = Modifier.size(28.dp)
+                          modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                           Icon(
                             imageVector = Icons.Filled.MoreVert,
@@ -1164,59 +966,40 @@ fun ModularFoldersScreen(
         }
       }
 
-      // Vault Storage Card
-      item(key = "modular_storage") {
-        val bytes = uiState.storageBytes
-        val sizeLabel = if (bytes >= 1024L * 1024L) {
-          "${(bytes / (1024f * 1024f) * 10).roundToInt() / 10f} MB"
-        } else {
-          "${max(1L, bytes / 1024L)} KB"
-        }
-        val pct = ((bytes.toFloat() / (10f * 1024f * 1024f)) * 100f).roundToInt().coerceIn(4, 95)
-
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          color = modColors.card,
-          border = BorderStroke(1.dp, modColors.borderSubtle),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column {
-                Text("Local encrypted vault", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = modColors.textSecondary)
-                Text(
-                  text = "$pct% used",
-                  fontFamily = DotGothic16FontFamily,
-                  fontSize = 22.sp,
-                  color = modColors.textPrimary
-                )
-              }
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(modColors.pillBg)
-                  .padding(horizontal = 10.dp, vertical = 5.dp)
-              ) {
-                Text(
-                  text = sizeLabel,
-                  fontFamily = SpaceMonoFontFamily,
-                  fontSize = 12.sp,
-                  color = modColors.textPrimary
-                )
-              }
-            }
-            HatchedProgressBar(progress = pct / 100f)
-          }
-        }
-      }
     }
+  }
+
+  if (showCreateDialog) {
+    var value by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showCreateDialog = false },
+      title = { Text("New Folder") },
+      text = {
+        OutlinedTextField(
+          value = value,
+          onValueChange = { if (it.length <= 22) value = it },
+          singleLine = true,
+          placeholder = { Text("Folder name...") },
+          modifier = Modifier.testTag("new_folder_input")
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            if (value.isNotBlank()) {
+              onCreateFolder(value.trim())
+              showCreateDialog = false
+            }
+          },
+          enabled = value.isNotBlank()
+        ) {
+          Text("Create", color = modColors.accentRed, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+      }
+    )
   }
 
   renameTarget?.let { oldName ->
@@ -1343,6 +1126,7 @@ private fun ModularSectionSubHeader(
 @Composable
 private fun ModularSelectionActionBar(
   selectedCount: Int,
+  allPinned: Boolean,
   sectionFilter: NotesSectionFilter,
   folders: List<String>,
   showColorMenu: Boolean,
@@ -1403,7 +1187,11 @@ private fun ModularSelectionActionBar(
           }
         } else {
           IconButton(onClick = onPin) {
-            Icon(Icons.Filled.PushPin, contentDescription = "Pin selected", tint = modColors.textPrimary)
+            Icon(
+              imageVector = if (allPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+              contentDescription = if (allPinned) "Unpin selected" else "Pin selected",
+              tint = if (allPinned) modColors.accentRed else modColors.textPrimary
+            )
           }
 
           Box {

@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
@@ -41,10 +40,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Icon
@@ -261,14 +257,10 @@ fun EditorMoreOptionsSheet(
   isArchived: Boolean,
   isLocked: Boolean,
   readOnlyMode: Boolean,
-  hasReminder: Boolean,
   appLockEnabled: Boolean,
   onDismiss: () -> Unit,
-  onReminder: () -> Unit,
-  onFindInNote: () -> Unit,
   onMakeCopy: () -> Unit,
   onSend: () -> Unit,
-  onLabels: () -> Unit,
   onArchiveToggle: () -> Unit,
   onLockToggle: () -> Unit,
   onReadOnlyToggle: () -> Unit,
@@ -338,19 +330,6 @@ fun EditorMoreOptionsSheet(
         ) {
           if (!isTrashed) {
             MoreOptionRow(
-              icon = if (hasReminder) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
-              label = "Reminder",
-              iconTint = if (hasReminder) CrimsonAccent else colors.textSecondary,
-              onClick = onReminder,
-              tag = "more_reminder"
-            )
-            MoreOptionRow(
-              icon = Icons.Filled.Search,
-              label = "Find in note",
-              onClick = onFindInNote,
-              tag = "more_find"
-            )
-            MoreOptionRow(
               icon = Icons.Filled.ContentCopy,
               label = "Make a copy",
               onClick = onMakeCopy,
@@ -361,12 +340,6 @@ fun EditorMoreOptionsSheet(
               label = "Send",
               onClick = onSend,
               tag = "more_send"
-            )
-            MoreOptionRow(
-              icon = Icons.AutoMirrored.Filled.Label,
-              label = "Labels",
-              onClick = onLabels,
-              tag = "more_labels"
             )
             MoreOptionRow(
               icon = if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
@@ -408,12 +381,6 @@ fun EditorMoreOptionsSheet(
               label = "Restore note",
               onClick = onRestore,
               tag = "more_restore"
-            )
-            MoreOptionRow(
-              icon = Icons.Filled.Search,
-              label = "Find in note",
-              onClick = onFindInNote,
-              tag = "more_find"
             )
             MoreOptionRow(
               icon = Icons.Filled.Share,
@@ -680,7 +647,7 @@ fun EditorHelpModal(onDismiss: () -> Unit) {
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "Markdown & Shortcuts",
+            text = "Formatting & Tips",
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary
@@ -701,12 +668,13 @@ fun EditorHelpModal(onDismiss: () -> Unit) {
         }
 
         val items = listOf(
-          "**bold**" to "Bold text",
-          "*italic*" to "Italic text",
-          "# Heading" to "Section title",
-          "- item" to "Bullet list",
-          "`code`" to "Inline code",
-          "> quote" to "Blockquote",
+          "B / I" to "Bold & Italic",
+          "T" to "Section heading",
+          "•" to "Bullets (auto Enter)",
+          "</>" to "Inline code",
+          "❝" to "Blockquote",
+          "☑" to "Checklist block",
+          "Preview" to "Read & Find view",
         )
         items.forEach { (syntax, desc) ->
           Row(

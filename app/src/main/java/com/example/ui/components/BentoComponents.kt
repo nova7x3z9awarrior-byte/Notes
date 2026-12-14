@@ -12,7 +12,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,8 +66,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -113,45 +109,6 @@ fun Modifier.dotMatrixBackground(
       y += step
     }
     x += step
-  }
-}
-
-@Composable
-fun HatchedProgressBar(
-  progress: Float,
-  modifier: Modifier = Modifier,
-) {
-  val colors = LocalBentoColors.current
-  val clamped = progress.coerceIn(0.05f, 1f)
-  Box(
-    modifier = modifier
-      .fillMaxWidth()
-      .height(20.dp)
-      .clip(CircleShape)
-      .background(colors.subtleFill)
-      .padding(4.dp)
-  ) {
-    Box(
-      modifier = Modifier
-        .fillMaxHeight()
-        .fillMaxWidth(clamped)
-        .clip(CircleShape)
-        .background(if (colors.isDark) Color(0xFF391D18) else Color(0xFFFBE1D9))
-        .drawBehind {
-          val step = 7.dp.toPx()
-          val stroke = 2.5.dp.toPx()
-          var x = -size.height
-          while (x < size.width + size.height) {
-            drawLine(
-              color = SignalOrange,
-              start = Offset(x, size.height),
-              end = Offset(x + size.height, 0f),
-              strokeWidth = stroke
-            )
-            x += step
-          }
-        }
-    )
   }
 }
 
@@ -403,6 +360,7 @@ fun BentoNoteTile(
   onLongClick: () -> Unit,
   onTogglePin: () -> Unit,
   modifier: Modifier = Modifier,
+  hideFolderBadge: Boolean = false,
 ) {
   val colors = LocalBentoColors.current
   val cardBg = if (note.colorTag == NoteColorTag.DEFAULT) {
@@ -512,7 +470,7 @@ fun BentoNoteTile(
           } else {
             Box(
               modifier = Modifier
-                .size(30.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(CircleShape)
                 .clickable {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -520,12 +478,19 @@ fun BentoNoteTile(
                 },
               contentAlignment = Alignment.Center
             ) {
-              Icon(
-                imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                contentDescription = if (note.pinned) "Unpin note" else "Pin note",
-                tint = if (note.pinned) SignalOrange else colors.textSecondary,
-                modifier = Modifier.size(14.dp)
-              )
+              Box(
+                modifier = Modifier
+                  .size(30.dp)
+                  .clip(CircleShape),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = if (note.pinned) "Unpin note" else "Pin note",
+                  tint = if (note.pinned) SignalOrange else colors.textSecondary,
+                  modifier = Modifier.size(14.dp)
+                )
+              }
             }
           }
         }
@@ -727,15 +692,12 @@ fun BentoNoteTile(
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          horizontalArrangement = if (hideFolderBadge) Arrangement.End else Arrangement.SpaceBetween
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.weight(1f)
-          ) {
+          if (!hideFolderBadge) {
             Box(
               modifier = Modifier
+                .weight(1f, fill = false)
                 .clip(CircleShape)
                 .background(colors.subtleFill)
                 .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -749,14 +711,7 @@ fun BentoNoteTile(
                 overflow = TextOverflow.Ellipsis
               )
             }
-            if (note.mode != NoteMode.TEXT) {
-              Text(
-                text = note.mode.badge,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 9.sp,
-                color = SignalOrange
-              )
-            }
+            Spacer(modifier = Modifier.width(6.dp))
           }
 
           Text(
@@ -781,6 +736,7 @@ fun formatRelativeDate(millis: Long): String {
   val now = System.currentTimeMillis()
   val diff = now - millis
   return when {
+    diff < -60_000L -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
     diff < 60_000L -> "Just now"
     diff < 86_400_000L -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
     diff < 172_800_000L -> "Yesterday"

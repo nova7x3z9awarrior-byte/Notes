@@ -69,7 +69,16 @@ fun LockScreen(
   val maxPinLength = if (expectedPinLength in 4..6) expectedPinLength else 6
   var enteredPin by remember { mutableStateOf("") }
   var errorMessage by remember { mutableStateOf<String?>(null) }
-  var remainingCooldownSec by remember { mutableIntStateOf(0) }
+  var remainingCooldownSec by remember(lockoutUntilMillis) {
+    mutableIntStateOf(
+      if (lockoutUntilMillis > System.currentTimeMillis()) {
+        ((lockoutUntilMillis - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+      } else {
+        0
+      }
+    )
+  }
+  var localFailedAttempts by remember(failedAttempts) { mutableIntStateOf(failedAttempts) }
 
   LaunchedEffect(lockoutUntilMillis) {
     while (lockoutUntilMillis > System.currentTimeMillis()) {
@@ -77,6 +86,7 @@ fun LockScreen(
       delay(500L)
     }
     if (lockoutUntilMillis > 0L) {
+      localFailedAttempts = 0
       onResetAttempts()
       errorMessage = null
     }
@@ -91,10 +101,12 @@ fun LockScreen(
 
   fun recordFailedAttempt() {
     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    val nextAttempts = failedAttempts + 1
+    val nextAttempts = localFailedAttempts + 1
+    localFailedAttempts = nextAttempts
     enteredPin = ""
     if (nextAttempts >= 5) {
       val until = System.currentTimeMillis() + 30_000L
+      remainingCooldownSec = 30
       onFailedAttemptRecorded(nextAttempts, until)
       errorMessage = "Too many attempts. Locked for 30s."
     } else {
@@ -112,6 +124,7 @@ fun LockScreen(
     enteredPin = updated
     if (updated.length >= 4 && onVerifyPin(updated)) {
       enteredPin = ""
+      localFailedAttempts = 0
       onResetAttempts()
       onUnlocked()
     } else if (updated.length == maxPinLength) {
@@ -279,6 +292,7 @@ fun LockScreen(
           onClick = {
             if (onVerifyPin(enteredPin)) {
               enteredPin = ""
+              localFailedAttempts = 0
               onResetAttempts()
               onUnlocked()
             } else {

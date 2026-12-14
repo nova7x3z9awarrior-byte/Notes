@@ -13,11 +13,14 @@ import com.example.data.model.WordCounter
 import com.example.data.repository.NotesRepository
 import com.example.ui.components.MarkdownAction
 import com.example.ui.components.MarkdownFormatter
+import com.example.ui.components.RichInlineSpan
 import com.example.ui.components.RichInlineStyle
 import com.example.ui.components.RichTextDocument
 import com.example.ui.components.RichTextEngine
+import com.example.ui.components.formatRelativeDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -207,5 +210,73 @@ class MarkdownAndLogicUnitTest {
 
     assertEquals(AppThemeStyle.MOBILE_BENTO, AppThemeStyle.fromName(null))
     assertEquals(0xFF141414L, NoteColorTag.DEFAULT.darkSurfaceHex)
+  }
+
+  @Test
+  fun richTextEngine_supportsCombinedPrefixesEscapesBackspaceAndAdjacentStyles() {
+    // 1. Combined bullet + heading and quote + heading round-trip
+    val combinedMd = "- # Bulleted heading\n> ## Quoted title"
+    val parsed = RichTextEngine.fromMarkdown(combinedMd)
+    assertEquals("• Bulleted heading\n▎ Quoted title", parsed.text)
+    assertEquals(mapOf(0 to 1, 1 to 2), parsed.headingLevels)
+    assertEquals(combinedMd, RichTextEngine.toMarkdown(parsed))
+
+    // 2. Deleting an empty line before a heading shifts & preserves heading level on line 0
+    val twoLineHeading = RichTextDocument(text = "\nHeader", headingLevels = mapOf(1 to 1))
+    val merged = RichTextEngine.onTextFieldChange(
+      currentDoc = twoLineHeading,
+      currentValue = TextFieldValue("\nHeader", TextRange(1)),
+      incomingValue = TextFieldValue("Header", TextRange(0)),
+      activeTypingStyles = emptySet()
+    )
+    assertEquals("Header", merged.document.text)
+    assertEquals(mapOf(0 to 1), merged.document.headingLevels)
+
+    // 3. Adjacent bold + italic and code + bold round-trip without ambiguity
+    val adjacentDoc = RichTextDocument(
+      text = "ab",
+      inlineSpans = listOf(
+        RichInlineSpan(0, 1, RichInlineStyle.BOLD),
+        RichInlineSpan(1, 2, RichInlineStyle.ITALIC)
+      )
+    )
+    val adjacentMd = RichTextEngine.toMarkdown(adjacentDoc)
+    val reparsedAdjacent = RichTextEngine.fromMarkdown(adjacentMd)
+    assertEquals("ab", reparsedAdjacent.text)
+    assertTrue(reparsedAdjacent.inlineSpans.contains(RichInlineSpan(0, 1, RichInlineStyle.BOLD)))
+    assertTrue(reparsedAdjacent.inlineSpans.contains(RichInlineSpan(1, 2, RichInlineStyle.ITALIC)))
+
+    val codeBoldDoc = RichTextDocument(
+      text = "api",
+      inlineSpans = listOf(
+        RichInlineSpan(0, 3, RichInlineStyle.CODE),
+        RichInlineSpan(0, 3, RichInlineStyle.BOLD)
+      )
+    )
+    val codeBoldParsed = RichTextEngine.fromMarkdown(RichTextEngine.toMarkdown(codeBoldDoc))
+    assertEquals("api", codeBoldParsed.text)
+    assertTrue(codeBoldParsed.inlineSpans.any { it.style == RichInlineStyle.CODE })
+    assertTrue(codeBoldParsed.inlineSpans.any { it.style == RichInlineStyle.BOLD })
+
+    // 4. Escaped literal '*' round-trip preserves literal star without italicizing
+    val escapedDoc = RichTextEngine.fromMarkdown("2\\*3\\*4")
+    assertEquals("2*3*4", escapedDoc.text)
+    assertTrue(escapedDoc.inlineSpans.isEmpty())
+    assertEquals("2\\*3\\*4", RichTextEngine.toMarkdown(escapedDoc))
+
+    // 5. Bullet auto-continuation clears active typing styles
+    val styledBullet = RichTextDocument("• bold")
+    val afterEnter = RichTextEngine.onTextFieldChange(
+      currentDoc = styledBullet,
+      currentValue = TextFieldValue("• bold", TextRange(6)),
+      incomingValue = TextFieldValue("• bold\n", TextRange(7)),
+      activeTypingStyles = setOf(RichInlineStyle.BOLD)
+    )
+    assertEquals("• bold\n• ", afterEnter.document.text)
+    assertTrue(afterEnter.activeTypingStyles.isEmpty())
+
+    // 6. Future timestamps do not display "Just now"
+    val futureLabel = formatRelativeDate(System.currentTimeMillis() + 3_600_000L)
+    assertNotEquals("Just now", futureLabel)
   }
 }

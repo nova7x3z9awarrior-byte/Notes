@@ -54,20 +54,7 @@ object RichTextEngine {
     rawLines.forEachIndexed { lineIdx, rawLine ->
       val lineStart = outText.length
       var contentToParse = rawLine
-
       when {
-        rawLine.startsWith("### ") -> {
-          headings[lineIdx] = 3
-          contentToParse = rawLine.substring(4)
-        }
-        rawLine.startsWith("## ") -> {
-          headings[lineIdx] = 2
-          contentToParse = rawLine.substring(3)
-        }
-        rawLine.startsWith("# ") -> {
-          headings[lineIdx] = 1
-          contentToParse = rawLine.substring(2)
-        }
         rawLine.startsWith("> ") -> {
           outText.append(QUOTE_PREFIX)
           contentToParse = rawLine.substring(2)
@@ -77,6 +64,21 @@ object RichTextEngine {
           !rawLine.startsWith("- [x] ", ignoreCase = true) -> {
           outText.append(BULLET_PREFIX)
           contentToParse = rawLine.substring(2)
+        }
+      }
+
+      when {
+        contentToParse.startsWith("### ") -> {
+          headings[lineIdx] = 3
+          contentToParse = contentToParse.substring(4)
+        }
+        contentToParse.startsWith("## ") -> {
+          headings[lineIdx] = 2
+          contentToParse = contentToParse.substring(3)
+        }
+        contentToParse.startsWith("# ") -> {
+          headings[lineIdx] = 1
+          contentToParse = contentToParse.substring(2)
         }
       }
 
@@ -90,7 +92,6 @@ object RichTextEngine {
       if (lineIdx < rawLines.lastIndex) {
         outText.append('\n')
       }
-      // Keep unused lineStart referenced neatly for clarity
       if (lineStart < 0) Unit
     }
 
@@ -109,13 +110,18 @@ object RichTextEngine {
   ) {
     var i = 0
     while (i < source.length) {
+      val ch = source[i]
       when {
+        ch == '\\' && i + 1 < source.length && source[i + 1] in charArrayOf('\\', '*', '`', '_', '#', '-', '>') -> {
+          outText.append(source[i + 1])
+          i += 2
+        }
         source.startsWith("***", i) -> {
-          val end = source.indexOf("***", i + 3)
+          val end = findClosingSequence(source, "***", i + 3)
           if (end > i + 3) {
             val inner = source.substring(i + 3, end)
-            val startPos = baseOffset + (outText.length - baseOffset)
-            outText.append(inner)
+            val startPos = outText.length
+            parseInlineMarkdownInto(inner, baseOffset, outText, outSpans)
             val endPos = outText.length
             if (endPos > startPos) {
               outSpans += RichInlineSpan(startPos, endPos, RichInlineStyle.BOLD)
@@ -128,11 +134,11 @@ object RichTextEngine {
           }
         }
         source.startsWith("**", i) -> {
-          val end = source.indexOf("**", i + 2)
+          val end = findClosingSequence(source, "**", i + 2)
           if (end > i + 2) {
             val inner = source.substring(i + 2, end)
             val startPos = outText.length
-            outText.append(inner)
+            parseInlineMarkdownInto(inner, baseOffset, outText, outSpans)
             val endPos = outText.length
             if (endPos > startPos) {
               outSpans += RichInlineSpan(startPos, endPos, RichInlineStyle.BOLD)
@@ -143,12 +149,12 @@ object RichTextEngine {
             i += 2
           }
         }
-        source[i] == '*' -> {
+        ch == '*' -> {
           val end = findClosingSingleAsterisk(source, i + 1)
           if (end > i + 1) {
             val inner = source.substring(i + 1, end)
             val startPos = outText.length
-            outText.append(inner)
+            parseInlineMarkdownInto(inner, baseOffset, outText, outSpans)
             val endPos = outText.length
             if (endPos > startPos) {
               outSpans += RichInlineSpan(startPos, endPos, RichInlineStyle.ITALIC)
@@ -159,12 +165,28 @@ object RichTextEngine {
             i++
           }
         }
-        source[i] == '`' -> {
-          val end = source.indexOf('`', i + 1)
+        ch == '_' && (i == 0 || !source[i - 1].isLetterOrDigit()) -> {
+          val end = findClosingUnderscore(source, i + 1)
           if (end > i + 1) {
             val inner = source.substring(i + 1, end)
             val startPos = outText.length
-            outText.append(inner)
+            parseInlineMarkdownInto(inner, baseOffset, outText, outSpans)
+            val endPos = outText.length
+            if (endPos > startPos) {
+              outSpans += RichInlineSpan(startPos, endPos, RichInlineStyle.ITALIC)
+            }
+            i = end + 1
+          } else {
+            outText.append('_')
+            i++
+          }
+        }
+        ch == '`' -> {
+          val end = findClosingBacktick(source, i + 1)
+          if (end > i + 1) {
+            val inner = source.substring(i + 1, end)
+            val startPos = outText.length
+            appendUnescapedCode(inner, outText)
             val endPos = outText.length
             if (endPos > startPos) {
               outSpans += RichInlineSpan(startPos, endPos, RichInlineStyle.CODE)
@@ -176,17 +198,72 @@ object RichTextEngine {
           }
         }
         else -> {
-          outText.append(source[i])
+          outText.append(ch)
           i++
         }
       }
     }
   }
 
+  private fun appendUnescapedCode(inner: String, outText: StringBuilder) {
+    var i = 0
+    while (i < inner.length) {
+      if (inner[i] == '\\' && i + 1 < inner.length && (inner[i + 1] == '`' || inner[i + 1] == '\\')) {
+        outText.append(inner[i + 1])
+        i += 2
+      } else {
+        outText.append(inner[i])
+        i++
+      }
+    }
+  }
+
+  private fun isEscapedAt(text: String, index: Int): Boolean {
+    var bs = 0
+    var p = index - 1
+    while (p >= 0 && text[p] == '\\') {
+      bs++
+      p--
+    }
+    return bs % 2 == 1
+  }
+
+  private fun findClosingSequence(text: String, marker: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      val found = text.indexOf(marker, idx)
+      if (found < 0) return -1
+      if (!isEscapedAt(text, found)) return found
+      idx = found + 1
+    }
+    return -1
+  }
+
+  private fun findClosingBacktick(text: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      if (text[idx] == '`' && !isEscapedAt(text, idx)) return idx
+      idx++
+    }
+    return -1
+  }
+
+  private fun findClosingUnderscore(text: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      if (text[idx] == '_' && !isEscapedAt(text, idx)) {
+        val nextOk = idx + 1 >= text.length || !text[idx + 1].isLetterOrDigit()
+        if (nextOk) return idx
+      }
+      idx++
+    }
+    return -1
+  }
+
   private fun findClosingSingleAsterisk(text: String, startFrom: Int): Int {
     var idx = startFrom
     while (idx < text.length) {
-      if (text[idx] == '*') {
+      if (text[idx] == '*' && !isEscapedAt(text, idx)) {
         val isDouble = idx + 1 < text.length && text[idx + 1] == '*'
         val prevStar = idx > 0 && text[idx - 1] == '*'
         if (!isDouble && !prevStar) return idx
@@ -221,19 +298,29 @@ object RichTextEngine {
         }
       }
 
-      if (headingLevel != null && mdPrefix.isEmpty()) {
-        sb.append("#".repeat(headingLevel.coerceIn(1, 3))).append(' ')
-      } else if (mdPrefix.isNotEmpty()) {
+      if (mdPrefix.isNotEmpty()) {
         sb.append(mdPrefix)
+      }
+      if (headingLevel != null) {
+        sb.append("#".repeat(headingLevel.coerceIn(1, 3))).append(' ')
       }
 
       if (contentStart < lineEndOffset) {
+        val needsLinePrefixEscape = mdPrefix.isEmpty() && headingLevel == null && (
+          line.startsWith("# ") ||
+            line.startsWith("## ") ||
+            line.startsWith("### ") ||
+            line.startsWith("> ") ||
+            line.startsWith("- ") ||
+            line.startsWith("* ")
+          )
         appendFormattedSegment(
           text = text,
           rangeStart = contentStart,
           rangeEnd = lineEndOffset,
           spans = normalizedSpans,
-          out = sb
+          out = sb,
+          escapeLeadingChar = needsLinePrefixEscape
         )
       }
 
@@ -246,16 +333,59 @@ object RichTextEngine {
     return sb.toString()
   }
 
+  private fun appendEscapedMarkdownText(
+    source: CharSequence,
+    start: Int,
+    end: Int,
+    out: StringBuilder,
+    escapeLeadingPrefixChar: Boolean = false,
+  ) {
+    for (idx in start until end) {
+      val c = source[idx]
+      if (escapeLeadingPrefixChar && idx == start && c in charArrayOf('#', '>', '-')) {
+        out.append('\\').append(c)
+      } else if (c == '\\' || c == '*' || c == '`') {
+        out.append('\\').append(c)
+      } else {
+        out.append(c)
+      }
+    }
+  }
+
+  private fun appendEscapedCodeText(source: CharSequence, out: StringBuilder) {
+    for (i in 0 until source.length) {
+      val c = source[i]
+      if (c == '\\' || c == '`') {
+        out.append('\\').append(c)
+      } else {
+        out.append(c)
+      }
+    }
+  }
+
+  private data class StyledSegmentInfo(
+    val start: Int,
+    val end: Int,
+    val hasBold: Boolean,
+    val hasItalic: Boolean,
+    val hasCode: Boolean,
+    val isBlank: Boolean,
+  ) {
+    val startsWithStar: Boolean
+      get() = !isBlank && (hasBold || hasItalic)
+  }
+
   private fun appendFormattedSegment(
     text: String,
     rangeStart: Int,
     rangeEnd: Int,
     spans: List<RichInlineSpan>,
     out: StringBuilder,
+    escapeLeadingChar: Boolean = false,
   ) {
     val relevant = spans.filter { it.end > rangeStart && it.start < rangeEnd }
     if (relevant.isEmpty()) {
-      out.append(text, rangeStart, rangeEnd)
+      appendEscapedMarkdownText(text, rangeStart, rangeEnd, out, escapeLeadingPrefixChar = escapeLeadingChar)
       return
     }
 
@@ -266,6 +396,7 @@ object RichTextEngine {
     }
 
     val points = boundaries.toList()
+    val segments = mutableListOf<StyledSegmentInfo>()
     for (idx in 0 until points.lastIndex) {
       val s = points[idx]
       val e = points[idx + 1]
@@ -283,31 +414,89 @@ object RichTextEngine {
           }
         }
       }
+      val isBlank = (s until e).all { text[it].isWhitespace() }
+      segments += StyledSegmentInfo(s, e, hasBold, hasItalic, hasCode, isBlank)
+    }
 
-      if (!hasBold && !hasItalic && !hasCode) {
-        out.append(text, s, e)
-        continue
+    var prevEndedWithStar = false
+    segments.forEachIndexed { idx, seg ->
+      val isFirstSegment = idx == 0
+      if (!seg.hasBold && !seg.hasItalic && !seg.hasCode) {
+        appendEscapedMarkdownText(
+          source = text,
+          start = seg.start,
+          end = seg.end,
+          out = out,
+          escapeLeadingPrefixChar = escapeLeadingChar && isFirstSegment
+        )
+        prevEndedWithStar = false
+        return@forEachIndexed
       }
 
-      val segment = text.substring(s, e)
-      if (segment.isBlank()) {
+      val segment = text.substring(seg.start, seg.end)
+      if (seg.isBlank) {
         out.append(segment)
-        continue
+        prevEndedWithStar = false
+        return@forEachIndexed
       }
 
       val leadSpaces = segment.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
       val trailEnd = segment.indexOfLast { !it.isWhitespace() } + 1
       val core = segment.substring(leadSpaces, trailEnd)
+      val nextSeg = segments.getOrNull(idx + 1)
+      val adjacentNextStar = trailEnd == segment.length && nextSeg != null && nextSeg.startsWithStar
+      val adjacentPrevStar = leadSpaces == 0 && prevEndedWithStar
 
       if (leadSpaces > 0) out.append(segment, 0, leadSpaces)
-      when {
-        hasCode -> out.append('`').append(core).append('`')
-        hasBold && hasItalic -> out.append("***").append(core).append("***")
-        hasBold -> out.append("**").append(core).append("**")
-        hasItalic -> out.append('*').append(core).append('*')
-        else -> out.append(core)
+
+      val italicMarker = if (seg.hasItalic && !seg.hasBold && !core.contains('_') && (adjacentPrevStar || adjacentNextStar)) {
+        "_"
+      } else if (seg.hasItalic && !seg.hasBold) {
+        "*"
+      } else {
+        null
       }
-      if (trailEnd < segment.length) out.append(segment, trailEnd, segment.length)
+
+      val outerPrefix: String
+      val outerSuffix: String
+      when {
+        seg.hasBold && seg.hasItalic && (adjacentPrevStar || adjacentNextStar) && !core.contains('_') -> {
+          outerPrefix = "**_"
+          outerSuffix = "_**"
+        }
+        seg.hasBold && seg.hasItalic -> {
+          outerPrefix = "***"
+          outerSuffix = "***"
+        }
+        seg.hasBold -> {
+          outerPrefix = "**"
+          outerSuffix = "**"
+        }
+        italicMarker != null -> {
+          outerPrefix = italicMarker
+          outerSuffix = italicMarker
+        }
+        else -> {
+          outerPrefix = ""
+          outerSuffix = ""
+        }
+      }
+
+      out.append(outerPrefix)
+      if (seg.hasCode) {
+        out.append('`')
+        appendEscapedCodeText(core, out)
+        out.append('`')
+      } else {
+        appendEscapedMarkdownText(core, 0, core.length, out)
+      }
+      out.append(outerSuffix)
+      if (trailEnd < segment.length) {
+        out.append(segment, trailEnd, segment.length)
+        prevEndedWithStar = false
+      } else {
+        prevEndedWithStar = outerSuffix.endsWith('*')
+      }
     }
   }
 
@@ -429,10 +618,10 @@ object RichTextEngine {
         inlineSpans = updatedSpans,
         headingLevels = updatedHeadings
       ),
-      activeTypingStyles = if (clampedSel.collapsed) {
-        activeTypingStyles
-      } else {
-        computeActiveStylesForSelection(finalText, clampedSel, updatedSpans)
+      activeTypingStyles = when {
+        autoPrefixInserted -> emptySet()
+        clampedSel.collapsed -> activeTypingStyles
+        else -> computeActiveStylesForSelection(finalText, clampedSel, updatedSpans)
       }
     )
   }
@@ -497,11 +686,17 @@ object RichTextEngine {
     val lineDelta = insertedNewlines - deletedNewlines
 
     val editLineStartOffset = findLineStart(oldText, safeDelStart)
+    val editLineTextBeforeDel = oldText.substring(editLineStartOffset, safeDelStart)
     val insertedPureNewlineAtStart =
       safeDelStart == editLineStartOffset &&
         insertedLen == 1 &&
         safeDelStart < newText.length &&
         newText[safeDelStart] == '\n'
+    val mergedNextLineOntoEmptyLine =
+      deletedNewlines > 0 &&
+        insertedNewlines == 0 &&
+        editLineTextBeforeDel.isEmpty() &&
+        oldHeadings[editLineIdx] == null
 
     val result = mutableMapOf<Int, Int>()
     oldHeadings.forEach { (lineIdx, level) ->
@@ -513,6 +708,9 @@ object RichTextEngine {
           } else {
             result[editLineIdx] = level
           }
+        }
+        mergedNextLineOntoEmptyLine && lineIdx == editLineIdx + deletedNewlines -> {
+          result[editLineIdx] = level
         }
         lineIdx > editLineIdx + deletedNewlines -> {
           val shifted = lineIdx + lineDelta
@@ -1009,7 +1207,7 @@ class RichTextVisualTransformation(
   ) {
     var pos = 0
     var guard = 0
-    while (pos < raw.length && guard < 1500) {
+    while (pos < raw.length && guard < 100_000) {
       val matchAtLineStart = if (pos == 0 && raw.startsWith(prefix)) {
         0
       } else {

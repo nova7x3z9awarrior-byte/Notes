@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,14 +56,11 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.DEFAULT_FOLDER_NAME
 import com.example.ui.MyNotesUiState
 import com.example.ui.NotesSectionFilter
-import com.example.ui.components.HatchedProgressBar
 import com.example.ui.components.dotMatrixBackground
 import com.example.ui.components.stretchOverscroll
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalBentoColors
 import com.example.ui.theme.SignalOrange
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 @Composable
 fun FoldersScreen(
@@ -301,78 +299,6 @@ fun FoldersScreen(
           }
         }
       }
-
-      // Local Storage Card with Hatched-Orange Bar
-      item(key = "storage_card") {
-        val bytes = uiState.storageBytes
-        val sizeLabel = if (bytes >= 1024L * 1024L) {
-          "${(bytes / (1024f * 1024f) * 10).roundToInt() / 10f} MB"
-        } else {
-          "${max(1L, bytes / 1024L)} KB"
-        }
-        val pct = ((bytes.toFloat() / (10f * 1024f * 1024f)) * 100f).roundToInt().coerceIn(4, 95)
-
-        Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = colors.cardSurface,
-          border = BorderStroke(1.dp, colors.borderSubtle),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column {
-                Text(
-                  text = "Local encrypted vault",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Medium,
-                  color = colors.textSecondary
-                )
-                Row(
-                  verticalAlignment = Alignment.Bottom,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                  modifier = Modifier.padding(top = 2.dp)
-                ) {
-                  Text(
-                    text = "$pct%",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                  )
-                  Text(
-                    text = "used",
-                    fontSize = 12.sp,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                  )
-                }
-              }
-
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(colors.subtleFill)
-                  .padding(horizontal = 10.dp, vertical = 5.dp)
-              ) {
-                Text(
-                  text = sizeLabel,
-                  fontFamily = JetBrainsMonoFontFamily,
-                  fontSize = 12.sp,
-                  color = colors.textPrimary
-                )
-              }
-            }
-
-            HatchedProgressBar(progress = pct / 100f)
-          }
-        }
-      }
     }
   }
 
@@ -495,7 +421,7 @@ private fun FolderBentoCard(
             Box {
               IconButton(
                 onClick = { menuExpanded = true },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
               ) {
                 Icon(
                   imageVector = Icons.Filled.MoreVert,

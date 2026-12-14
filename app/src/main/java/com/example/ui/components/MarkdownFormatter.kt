@@ -284,10 +284,9 @@ object MarkdownFormatter {
     activeMatchOffset: Int = -1,
   ): AnnotatedString {
     if (rawText.isEmpty()) return AnnotatedString("")
-    val capped = if (rawText.length > 80_000) rawText.substring(0, 80_000) + "\n\n…" else rawText
 
     return buildAnnotatedString {
-      val lines = capped.split('\n')
+      val lines = rawText.split('\n')
       var inCodeBlock = false
 
       lines.forEachIndexed { lineIdx, rawLine ->
@@ -310,38 +309,23 @@ object MarkdownFormatter {
           append(rawLine)
           pop()
         } else {
+          var remaining = rawLine
+          var consumedPrefix = false
+          var quoteActive = false
           when {
             trimmed == "---" || trimmed == "***" -> {
               pushStyle(SpanStyle(color = secondaryColor.copy(alpha = 0.45f)))
               append("────────────────────")
               pop()
-            }
-            rawLine.startsWith("### ") -> {
-              val content = rawLine.removePrefix("### ")
-              pushStyle(SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = primaryColor))
-              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-              pop()
-            }
-            rawLine.startsWith("## ") -> {
-              val content = rawLine.removePrefix("## ")
-              pushStyle(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = primaryColor))
-              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-              pop()
-            }
-            rawLine.startsWith("# ") -> {
-              val content = rawLine.removePrefix("# ")
-              pushStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = primaryColor))
-              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-              pop()
+              consumedPrefix = true
+              remaining = ""
             }
             rawLine.startsWith("> ") -> {
-              val content = rawLine.removePrefix("> ")
               pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
               append("▎ ")
               pop()
-              pushStyle(SpanStyle(color = secondaryColor, fontStyle = FontStyle.Italic))
-              appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
-              pop()
+              quoteActive = true
+              remaining = rawLine.substring(2)
             }
             rawLine.startsWith("- [x] ", ignoreCase = true) -> {
               val content = rawLine.substring(6)
@@ -351,6 +335,8 @@ object MarkdownFormatter {
               pushStyle(SpanStyle(color = secondaryColor, textDecoration = TextDecoration.LineThrough))
               appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
               pop()
+              consumedPrefix = true
+              remaining = ""
             }
             rawLine.startsWith("- [ ] ") -> {
               val content = rawLine.substring(6)
@@ -358,16 +344,47 @@ object MarkdownFormatter {
               append("☐ ")
               pop()
               appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+              consumedPrefix = true
+              remaining = ""
             }
             rawLine.startsWith("- ") || rawLine.startsWith("* ") -> {
-              val content = rawLine.substring(2)
               pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
               append("• ")
               pop()
-              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+              remaining = rawLine.substring(2)
             }
-            else -> {
-              appendInlineMarkdown(rawLine, primaryColor, accentColor, codeBgColor)
+          }
+
+          if (!consumedPrefix) {
+            val baseCol = if (quoteActive) secondaryColor else primaryColor
+            when {
+              remaining.startsWith("### ") -> {
+                val content = remaining.removePrefix("### ")
+                pushStyle(SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = baseCol))
+                appendInlineMarkdown(content, baseCol, accentColor, codeBgColor)
+                pop()
+              }
+              remaining.startsWith("## ") -> {
+                val content = remaining.removePrefix("## ")
+                pushStyle(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = baseCol))
+                appendInlineMarkdown(content, baseCol, accentColor, codeBgColor)
+                pop()
+              }
+              remaining.startsWith("# ") -> {
+                val content = remaining.removePrefix("# ")
+                pushStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = baseCol))
+                appendInlineMarkdown(content, baseCol, accentColor, codeBgColor)
+                pop()
+              }
+              else -> {
+                if (quoteActive) {
+                  pushStyle(SpanStyle(color = secondaryColor, fontStyle = FontStyle.Italic))
+                  appendInlineMarkdown(remaining, secondaryColor, accentColor, codeBgColor)
+                  pop()
+                } else {
+                  appendInlineMarkdown(remaining, primaryColor, accentColor, codeBgColor)
+                }
+              }
             }
           }
         }
@@ -424,12 +441,17 @@ object MarkdownFormatter {
   ) {
     var i = 0
     while (i < text.length) {
+      val ch = text[i]
       when {
+        ch == '\\' && i + 1 < text.length && text[i + 1] in charArrayOf('\\', '*', '`', '_', '#', '-', '>') -> {
+          append(text[i + 1])
+          i += 2
+        }
         text.startsWith("***", i) -> {
-          val end = text.indexOf("***", i + 3)
+          val end = findClosingSequence(text, "***", i + 3)
           if (end > i + 3) {
             pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, color = baseColor))
-            append(text.substring(i + 3, end))
+            appendInlineMarkdown(text.substring(i + 3, end), baseColor, accentColor, codeBgColor)
             pop()
             i = end + 3
           } else {
@@ -438,10 +460,10 @@ object MarkdownFormatter {
           }
         }
         text.startsWith("**", i) -> {
-          val end = text.indexOf("**", i + 2)
+          val end = findClosingSequence(text, "**", i + 2)
           if (end > i + 2) {
             pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = baseColor))
-            append(text.substring(i + 2, end))
+            appendInlineMarkdown(text.substring(i + 2, end), baseColor, accentColor, codeBgColor)
             pop()
             i = end + 2
           } else {
@@ -450,10 +472,10 @@ object MarkdownFormatter {
           }
         }
         text.startsWith("~~", i) -> {
-          val end = text.indexOf("~~", i + 2)
+          val end = findClosingSequence(text, "~~", i + 2)
           if (end > i + 2) {
             pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = baseColor.copy(alpha = 0.7f)))
-            append(text.substring(i + 2, end))
+            appendInlineMarkdown(text.substring(i + 2, end), baseColor, accentColor, codeBgColor)
             pop()
             i = end + 2
           } else {
@@ -461,11 +483,11 @@ object MarkdownFormatter {
             i += 2
           }
         }
-        text[i] == '*' -> {
+        ch == '*' -> {
           val end = findClosingSingleAsterisk(text, i + 1)
           if (end > i + 1) {
             pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = baseColor))
-            append(text.substring(i + 1, end))
+            appendInlineMarkdown(text.substring(i + 1, end), baseColor, accentColor, codeBgColor)
             pop()
             i = end + 1
           } else {
@@ -473,8 +495,20 @@ object MarkdownFormatter {
             i++
           }
         }
-        text[i] == '`' -> {
-          val end = text.indexOf('`', i + 1)
+        ch == '_' && (i == 0 || !text[i - 1].isLetterOrDigit()) -> {
+          val end = findClosingUnderscore(text, i + 1)
+          if (end > i + 1) {
+            pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = baseColor))
+            appendInlineMarkdown(text.substring(i + 1, end), baseColor, accentColor, codeBgColor)
+            pop()
+            i = end + 1
+          } else {
+            append('_')
+            i++
+          }
+        }
+        ch == '`' -> {
+          val end = findClosingBacktick(text, i + 1)
           if (end > i + 1) {
             pushStyle(
               SpanStyle(
@@ -484,7 +518,18 @@ object MarkdownFormatter {
                 fontWeight = FontWeight.Medium
               )
             )
-            append(" ${text.substring(i + 1, end)} ")
+            append(' ')
+            var k = i + 1
+            while (k < end) {
+              if (text[k] == '\\' && k + 1 < end && (text[k + 1] == '`' || text[k + 1] == '\\')) {
+                append(text[k + 1])
+                k += 2
+              } else {
+                append(text[k])
+                k++
+              }
+            }
+            append(' ')
             pop()
             i = end + 1
           } else {
@@ -493,17 +538,59 @@ object MarkdownFormatter {
           }
         }
         else -> {
-          append(text[i])
+          append(ch)
           i++
         }
       }
     }
   }
 
+  private fun isEscapedAt(text: String, index: Int): Boolean {
+    var bs = 0
+    var p = index - 1
+    while (p >= 0 && text[p] == '\\') {
+      bs++
+      p--
+    }
+    return bs % 2 == 1
+  }
+
+  private fun findClosingSequence(text: String, marker: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      val found = text.indexOf(marker, idx)
+      if (found < 0) return -1
+      if (!isEscapedAt(text, found)) return found
+      idx = found + 1
+    }
+    return -1
+  }
+
+  private fun findClosingBacktick(text: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      if (text[idx] == '`' && !isEscapedAt(text, idx)) return idx
+      idx++
+    }
+    return -1
+  }
+
+  private fun findClosingUnderscore(text: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      if (text[idx] == '_' && !isEscapedAt(text, idx)) {
+        val nextOk = idx + 1 >= text.length || !text[idx + 1].isLetterOrDigit()
+        if (nextOk) return idx
+      }
+      idx++
+    }
+    return -1
+  }
+
   private fun findClosingSingleAsterisk(text: String, startFrom: Int): Int {
     var idx = startFrom
     while (idx < text.length) {
-      if (text[idx] == '*') {
+      if (text[idx] == '*' && !isEscapedAt(text, idx)) {
         val isDouble = idx + 1 < text.length && text[idx + 1] == '*'
         val prevStar = idx > 0 && text[idx - 1] == '*'
         if (!isDouble && !prevStar) return idx

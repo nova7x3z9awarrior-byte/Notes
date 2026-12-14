@@ -62,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,9 +90,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
@@ -112,6 +116,7 @@ import com.example.data.model.NoteItem
 import com.example.data.model.NoteMode
 import com.example.data.model.WordCounter
 import com.example.notifications.ReminderScheduler
+import com.example.security.CryptoManager
 import com.example.ui.components.EditorHelpModal
 import com.example.ui.components.EditorInsertBlockSheet
 import com.example.ui.components.EditorLabelsSheet
@@ -148,6 +153,8 @@ private enum class EditorBoxPanel { COLOR, FORMAT }
 private enum class EditorOverlaySheet { ADD, MORE, CATEGORY }
 
 private data class RichUndoSnapshot(
+  val title: String,
+  val checklist: List<ChecklistItem>,
   val value: TextFieldValue,
   val document: RichTextDocument,
   val activeStyles: Set<RichInlineStyle>,
@@ -189,6 +196,7 @@ fun NoteEditorSheet(
   folders: List<FolderItem>,
   editorTextSize: EditorTextSize,
   appLockEnabled: Boolean,
+  isAppLocked: Boolean = false,
   liveReminderAtMillis: Long? = initialNote.reminderAtMillis,
   onLaunchingSystemPicker: () -> Unit = {},
   onSaveAndAutoSync: (NoteItem, showToast: Boolean) -> Unit,
@@ -238,14 +246,6 @@ fun NoteEditorSheet(
   var reminderAtMillis by remember(initialNote.id) { mutableStateOf(initialNote.reminderAtMillis) }
   var lastEditedMillis by remember(initialNote.id) { mutableLongStateOf(initialNote.updatedAtMillis) }
 
-  var lastObservedLiveReminder by remember(initialNote.id) { mutableStateOf(liveReminderAtMillis) }
-  LaunchedEffect(liveReminderAtMillis) {
-    if (lastObservedLiveReminder != null && liveReminderAtMillis == null) {
-      reminderAtMillis = null
-    }
-    lastObservedLiveReminder = liveReminderAtMillis
-  }
-
   val initialResolvedAttachments = remember(initialNote.id) { initialNote.resolvedAttachments() }
   val attachments = remember(initialNote.id) {
     mutableStateListOf<NoteAttachment>().apply { addAll(initialResolvedAttachments) }
@@ -258,12 +258,23 @@ fun NoteEditorSheet(
     mutableStateOf(NoteEditorSnapshot.from(initialNote, initialRichDoc))
   }
 
-  // Undo & Redo stacks preserving cursor selection and rich formatting spans
+  var lastObservedLiveReminder by remember(initialNote.id) { mutableStateOf(liveReminderAtMillis) }
+  LaunchedEffect(liveReminderAtMillis) {
+    if (lastObservedLiveReminder != null && liveReminderAtMillis == null) {
+      reminderAtMillis = null
+      lastSyncedSnapshot = lastSyncedSnapshot.copy(reminderAtMillis = null)
+    }
+    lastObservedLiveReminder = liveReminderAtMillis
+  }
+
+  // Undo & Redo stacks preserving cursor selection, title, checklist and rich formatting spans
   val undoStack = remember(initialNote.id) { mutableStateListOf<RichUndoSnapshot>() }
   val redoStack = remember(initialNote.id) { mutableStateListOf<RichUndoSnapshot>() }
   var lastUndoCheckpoint by remember(initialNote.id) {
     mutableStateOf(
       RichUndoSnapshot(
+        title = initialNote.title,
+        checklist = initialNote.checklist.toList(),
         value = TextFieldValue(initialRichDoc.text, TextRange(initialRichDoc.text.length)),
         document = initialRichDoc,
         activeStyles = emptySet()
@@ -271,8 +282,10 @@ fun NoteEditorSheet(
     )
   }
 
-  var readOnlyMode by remember(initialNote.id) { mutableStateOf(initialNote.trashed) }
-  val isEffectivelyReadOnly = readOnlyMode || initialNote.trashed
+  var readOnlyMode by remember(initialNote.id) {
+    mutableStateOf(initialNote.trashed || initialNote.decryptionError)
+  }
+  val isEffectivelyReadOnly = readOnlyMode || initialNote.trashed || initialNote.decryptionError
   var markdownPreviewMode by remember(initialNote.id) { mutableStateOf(false) }
 
   var activeBoxPanel by remember(initialNote.id) { mutableStateOf<EditorBoxPanel?>(null) }
@@ -337,18 +350,36 @@ fun NoteEditorSheet(
   }
   val currentWordCount = bodyWordCount + checklistWords
 
-  // Debounced undo checkpointing after typing pause
-  LaunchedEffect(richDoc) {
+  // Debounced undo checkpointing after typing/checklist/title pause
+  val checklistSnapshotForUndo = checklist.toList()
+  LaunchedEffect(title, checklistSnapshotForUndo, richDoc) {
+    val currentTitle = title
+    val currentChecklist = checklistSnapshotForUndo
     val currentDoc = richDoc
     val currentVal = bodyValue
     val currentStyles = activeTypingStyles
-    if (currentDoc != lastUndoCheckpoint.document) {
+    val changed = currentTitle != lastUndoCheckpoint.title ||
+      currentChecklist != lastUndoCheckpoint.checklist ||
+      currentDoc != lastUndoCheckpoint.document
+    if (changed) {
       delay(450L)
-      if (richDoc == currentDoc && currentDoc != lastUndoCheckpoint.document) {
+      if (title == currentTitle &&
+        checklist.toList() == currentChecklist &&
+        richDoc == currentDoc &&
+        (currentTitle != lastUndoCheckpoint.title ||
+          currentChecklist != lastUndoCheckpoint.checklist ||
+          currentDoc != lastUndoCheckpoint.document)
+      ) {
         val maxSnapshots = if (currentDoc.text.length > 100_000) 10 else 25
         if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
         undoStack.add(lastUndoCheckpoint)
-        lastUndoCheckpoint = RichUndoSnapshot(currentVal, currentDoc, currentStyles)
+        lastUndoCheckpoint = RichUndoSnapshot(
+          title = currentTitle,
+          checklist = currentChecklist,
+          value = currentVal,
+          document = currentDoc,
+          activeStyles = currentStyles
+        )
       }
     }
   }
@@ -359,7 +390,8 @@ fun NoteEditorSheet(
     if (!isPreviewRendered || richDoc.text.isBlank()) "" else RichTextEngine.toMarkdown(richDoc)
   }
 
-  val basePreviewAnnotated = remember(
+  var basePreviewAnnotated by remember(initialNote.id) { mutableStateOf(AnnotatedString("")) }
+  LaunchedEffect(
     isPreviewRendered,
     previewMarkdownSource,
     textPrimary,
@@ -367,15 +399,27 @@ fun NoteEditorSheet(
     circleBtnBg,
   ) {
     if (!isPreviewRendered || previewMarkdownSource.isBlank()) {
-      AnnotatedString("")
-    } else {
-      MarkdownFormatter.renderMarkdownPreview(
+      basePreviewAnnotated = AnnotatedString("")
+    } else if (previewMarkdownSource.length <= 12_000) {
+      basePreviewAnnotated = MarkdownFormatter.renderMarkdownPreview(
         rawText = previewMarkdownSource,
         primaryColor = textPrimary,
         secondaryColor = textMuted,
         accentColor = EditorCrimson,
         codeBgColor = circleBtnBg
       )
+    } else {
+      val snapshot = previewMarkdownSource
+      val rendered = withContext(Dispatchers.Default) {
+        MarkdownFormatter.renderMarkdownPreview(
+          rawText = snapshot,
+          primaryColor = textPrimary,
+          secondaryColor = textMuted,
+          accentColor = EditorCrimson,
+          codeBgColor = circleBtnBg
+        )
+      }
+      basePreviewAnnotated = rendered
     }
   }
 
@@ -454,7 +498,7 @@ fun NoteEditorSheet(
   }
 
   fun saveIfDirty(showToast: Boolean) {
-    if (initialNote.trashed) return
+    if (initialNote.trashed || initialNote.decryptionError) return
     val snap = currentSnapshot()
     if (snap != lastSyncedSnapshot) {
       val built = buildCurrentNote()
@@ -464,7 +508,19 @@ fun NoteEditorSheet(
     }
   }
 
+  var handledTerminalAction by remember(initialNote.id) { mutableStateOf(false) }
+  val latestSaveIfDirty by rememberUpdatedState { saveIfDirty(showToast = false) }
+  val latestHandledTerminal by rememberUpdatedState(handledTerminalAction)
+  DisposableEffect(initialNote.id) {
+    onDispose {
+      if (!latestHandledTerminal) {
+        latestSaveIfDirty()
+      }
+    }
+  }
+
   fun saveAndClose() {
+    handledTerminalAction = true
     saveIfDirty(showToast = true)
     onClose()
   }
@@ -490,7 +546,7 @@ fun NoteEditorSheet(
     attachments.toList(),
     checklist.toList()
   ) {
-    if (initialNote.trashed) return@LaunchedEffect
+    if (initialNote.trashed || initialNote.decryptionError) return@LaunchedEffect
     val snap = currentSnapshot()
     if (snap == lastSyncedSnapshot) return@LaunchedEffect
     delay(800L)
@@ -534,10 +590,11 @@ fun NoteEditorSheet(
   }
 
   fun openReminderPicker() {
-    if (initialNote.trashed) return
+    if (initialNote.trashed || initialNote.decryptionError) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       !ReminderScheduler.hasNotificationPermission(context)
     ) {
+      onLaunchingSystemPicker()
       notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     } else {
       showReminderDialog = true
@@ -549,6 +606,7 @@ fun NoteEditorSheet(
     val newId = "item_${UUID.randomUUID()}"
     checklist.add(ChecklistItem(newId, "", false))
     pendingChecklistFocusId = newId
+    redoStack.clear()
     lastEditedMillis = System.currentTimeMillis()
   }
 
@@ -566,9 +624,15 @@ fun NoteEditorSheet(
     if (result.document != richDoc) {
       val maxSnapshots = if (result.document.text.length > 100_000) 10 else 25
       if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
-      undoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
+      undoStack.add(RichUndoSnapshot(title, checklist.toList(), bodyValue, richDoc, activeTypingStyles))
       redoStack.clear()
-      val nextSnapshot = RichUndoSnapshot(result.value, result.document, result.activeTypingStyles)
+      val nextSnapshot = RichUndoSnapshot(
+        title = title,
+        checklist = checklist.toList(),
+        value = result.value,
+        document = result.document,
+        activeStyles = result.activeTypingStyles
+      )
       lastUndoCheckpoint = nextSnapshot
       lastEditedMillis = System.currentTimeMillis()
     }
@@ -579,8 +643,9 @@ fun NoteEditorSheet(
   }
 
   fun shareNoteWithAttachments() {
+    val shareTitle = title
     val shareBody = buildString {
-      if (title.isNotBlank()) appendLine(title)
+      if (shareTitle.isNotBlank()) appendLine(shareTitle)
       if (checklist.isNotEmpty()) {
         checklist.filter { it.text.isNotBlank() }.forEach { item ->
           appendLine("${if (item.done) "[x]" else "[ ]"} ${item.text}")
@@ -588,44 +653,73 @@ fun NoteEditorSheet(
       }
       if (bodyValue.text.isNotBlank()) append(bodyValue.text)
     }.trim()
+    val currentAttachments = attachments.toList()
 
-    val uris = ArrayList<Uri>()
-    attachments.forEach { att ->
-      val file = File(att.path)
-      if (file.exists()) {
-        runCatching {
-          FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        }.getOrNull()?.let { uris.add(it) }
-      }
-    }
+    scope.launch {
+      val (uris, firstValidType) = withContext(Dispatchers.IO) {
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        exportsDir.listFiles()?.forEach { old -> runCatching { old.delete() } }
 
-    val intent = when {
-      uris.isEmpty() -> Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "My Notes" })
-        putExtra(Intent.EXTRA_TEXT, shareBody)
+        val collectedUris = ArrayList<Uri>()
+        var firstType: NoteAttachmentType? = null
+        currentAttachments.forEach { att ->
+          val sourceFile = File(att.path)
+          if (sourceFile.exists() && sourceFile.length() > 0L) {
+            val shareFile = if (CryptoManager.isEncryptedMediaFile(sourceFile)) {
+              val decrypted = CryptoManager.readDecryptedMediaBytes(sourceFile)
+              if (decrypted != null && decrypted.isNotEmpty()) {
+                val ext = sourceFile.extension.ifBlank {
+                  if (att.type == NoteAttachmentType.AUDIO) "m4a" else "png"
+                }
+                File(exportsDir, "share_${UUID.randomUUID()}.$ext").also { tmp ->
+                  tmp.writeBytes(decrypted)
+                }
+              } else {
+                null
+              }
+            } else {
+              sourceFile
+            }
+            if (shareFile != null && shareFile.exists()) {
+              runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+              }.getOrNull()?.let { uri ->
+                if (firstType == null) firstType = att.type
+                collectedUris.add(uri)
+              }
+            }
+          }
+        }
+        collectedUris to firstType
       }
-      uris.size == 1 -> {
-        val firstType = attachments.firstOrNull { File(it.path).exists() }?.type
-        val mime = if (firstType == NoteAttachmentType.AUDIO) "audio/*" else "image/*"
-        Intent(Intent.ACTION_SEND).apply {
-          type = mime
-          putExtra(Intent.EXTRA_STREAM, uris.first())
-          putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "My Notes" })
+
+      val intent = when {
+        uris.isEmpty() -> Intent(Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          putExtra(Intent.EXTRA_SUBJECT, shareTitle.ifBlank { "My Notes" })
+          putExtra(Intent.EXTRA_TEXT, shareBody)
+        }
+        uris.size == 1 -> {
+          val mime = if (firstValidType == NoteAttachmentType.AUDIO) "audio/*" else "image/*"
+          Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+            putExtra(Intent.EXTRA_SUBJECT, shareTitle.ifBlank { "My Notes" })
+            if (shareBody.isNotBlank()) putExtra(Intent.EXTRA_TEXT, shareBody)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+        }
+        else -> Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+          type = "*/*"
+          putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+          putExtra(Intent.EXTRA_SUBJECT, shareTitle.ifBlank { "My Notes" })
           if (shareBody.isNotBlank()) putExtra(Intent.EXTRA_TEXT, shareBody)
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
       }
-      else -> Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-        type = "*/*"
-        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-        putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "My Notes" })
-        if (shareBody.isNotBlank()) putExtra(Intent.EXTRA_TEXT, shareBody)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
+      onLaunchingSystemPicker()
+      context.startActivity(Intent.createChooser(intent, "Share Note"))
     }
-    onLaunchingSystemPicker()
-    context.startActivity(Intent.createChooser(intent, "Share Note"))
   }
 
   val targetCardBg = colorTag.surfaceColor(isDark)
@@ -686,7 +780,9 @@ fun NoteEditorSheet(
 
           Surface(
             onClick = {
-              if (!initialNote.trashed) activeOverlaySheet = EditorOverlaySheet.CATEGORY
+              if (!initialNote.trashed && !initialNote.decryptionError) {
+                activeOverlaySheet = EditorOverlaySheet.CATEGORY
+              }
             },
             shape = CircleShape,
             color = pillBg,
@@ -708,7 +804,7 @@ fun NoteEditorSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
-              if (!initialNote.trashed) {
+              if (!initialNote.trashed && !initialNote.decryptionError) {
                 Icon(
                   imageVector = Icons.Filled.KeyboardArrowDown,
                   contentDescription = "Select folder",
@@ -730,9 +826,14 @@ fun NoteEditorSheet(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val maxSnapshots = if (bodyValue.text.length > 100_000) 10 else 25
                 if (redoStack.size >= maxSnapshots) redoStack.removeAt(0)
-                redoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
+                redoStack.add(
+                  RichUndoSnapshot(title, checklist.toList(), bodyValue, richDoc, activeTypingStyles)
+                )
                 val prev = undoStack.removeAt(undoStack.lastIndex)
                 lastUndoCheckpoint = prev
+                title = prev.title
+                checklist.clear()
+                checklist.addAll(prev.checklist)
                 bodyValue = prev.value
                 richDoc = prev.document
                 activeTypingStyles = prev.activeStyles
@@ -758,9 +859,14 @@ fun NoteEditorSheet(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val maxSnapshots = if (bodyValue.text.length > 100_000) 10 else 25
                 if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
-                undoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
+                undoStack.add(
+                  RichUndoSnapshot(title, checklist.toList(), bodyValue, richDoc, activeTypingStyles)
+                )
                 val next = redoStack.removeAt(redoStack.lastIndex)
                 lastUndoCheckpoint = next
+                title = next.title
+                checklist.clear()
+                checklist.addAll(next.checklist)
                 bodyValue = next.value
                 richDoc = next.document
                 activeTypingStyles = next.activeStyles
@@ -780,7 +886,7 @@ fun NoteEditorSheet(
             )
           }
 
-          if (!initialNote.trashed) {
+          if (!initialNote.trashed && !initialNote.decryptionError) {
             IconButton(
               onClick = { openReminderPicker() },
               modifier = Modifier
@@ -813,7 +919,7 @@ fun NoteEditorSheet(
             )
           }
 
-          if (!initialNote.trashed) {
+          if (!initialNote.trashed && !initialNote.decryptionError) {
             Spacer(modifier = Modifier.size(4.dp))
             Surface(
               onClick = {
@@ -931,7 +1037,7 @@ fun NoteEditorSheet(
         }
       }
 
-      // Trash Read-Only Banner
+      // Trash / Decryption Error Read-Only Banners
       if (initialNote.trashed) {
         Surface(
           shape = RoundedCornerShape(14.dp),
@@ -954,10 +1060,33 @@ fun NoteEditorSheet(
               fontWeight = FontWeight.Medium,
               color = EditorCrimson
             )
-            TextButton(onClick = { onRestoreFromTrash(buildCurrentNote()) }) {
+            TextButton(onClick = {
+              handledTerminalAction = true
+              onRestoreFromTrash(buildCurrentNote())
+            }) {
               Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EditorCrimson)
             }
           }
+        }
+      } else if (initialNote.decryptionError) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = EditorCrimson.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, EditorCrimson.copy(alpha = 0.35f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .testTag("editor_decryption_error_banner")
+        ) {
+          Text(
+            text = "Decryption unavailable — this note is locked in read-only mode so its stored data isn't overwritten.",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = EditorCrimson,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+          )
         }
       }
 
@@ -984,6 +1113,7 @@ fun NoteEditorSheet(
             onValueChange = {
               if (!isEffectivelyReadOnly) {
                 title = it
+                redoStack.clear()
                 lastEditedMillis = System.currentTimeMillis()
               }
             },
@@ -1003,21 +1133,22 @@ fun NoteEditorSheet(
           )
         }
 
-        val badgeLabel = if (isPreviewRendered) "PREVIEW" else resolveEffectiveMode().badge
-        Surface(
-          shape = CircleShape,
-          color = pillBg,
-          border = BorderStroke(1.dp, if (isPreviewRendered) EditorCrimson.copy(alpha = 0.55f) else pillBorder)
-        ) {
-          Text(
-            text = badgeLabel,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.8.sp,
-            color = if (isPreviewRendered) EditorCrimson else textPrimary.copy(alpha = 0.85f),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-          )
+        if (isPreviewRendered) {
+          Surface(
+            shape = CircleShape,
+            color = pillBg,
+            border = BorderStroke(1.dp, EditorCrimson.copy(alpha = 0.55f))
+          ) {
+            Text(
+              text = "PREVIEW",
+              fontFamily = JetBrainsMonoFontFamily,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Medium,
+              letterSpacing = 0.8.sp,
+              color = EditorCrimson,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+          }
         }
       }
 
@@ -1039,8 +1170,14 @@ fun NoteEditorSheet(
           currentWordCount >= 95_000 -> Color(0xFFEAB308)
           else -> textMuted
         }
+        val wordLabel = if (currentWordCount == 1) "word" else "words"
+        val wordCountText = if (currentWordCount >= 90_000) {
+          "$formattedCount / 100,000 $wordLabel"
+        } else {
+          "$formattedCount $wordLabel"
+        }
         Text(
-          text = "$formattedCount / 100,000 words",
+          text = wordCountText,
           fontFamily = JetBrainsMonoFontFamily,
           fontSize = 12.sp,
           color = wordColor
@@ -1051,26 +1188,9 @@ fun NoteEditorSheet(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
-          if (pinned) {
-            Surface(
-              shape = CircleShape,
-              color = EditorCrimson.copy(alpha = 0.15f),
-              border = BorderStroke(1.dp, EditorCrimson.copy(alpha = 0.35f))
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-              ) {
-                Icon(Icons.Filled.PushPin, contentDescription = null, tint = EditorCrimson, modifier = Modifier.size(10.dp))
-                Text("Pinned", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = EditorCrimson)
-              }
-            }
-          }
-
           reminderAtMillis?.let { reminderMs ->
             Surface(
-              onClick = { if (!initialNote.trashed) openReminderPicker() },
+              onClick = { if (!initialNote.trashed && !initialNote.decryptionError) openReminderPicker() },
               shape = CircleShape,
               color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFEEEEF3),
               border = BorderStroke(1.dp, pillBorder),
@@ -1109,7 +1229,7 @@ fun NoteEditorSheet(
             }
           }
 
-          if (readOnlyMode && !initialNote.trashed) {
+          if (readOnlyMode && !initialNote.trashed && !initialNote.decryptionError) {
             Surface(
               onClick = { readOnlyMode = false },
               shape = CircleShape,
@@ -1279,6 +1399,7 @@ fun NoteEditorSheet(
                             val idx = checklist.indexOfFirst { it.id == item.id }
                             if (idx >= 0) {
                               checklist[idx] = item.copy(done = !item.done)
+                              redoStack.clear()
                               lastEditedMillis = System.currentTimeMillis()
                             }
                           },
@@ -1313,6 +1434,7 @@ fun NoteEditorSheet(
                               val idx = checklist.indexOfFirst { it.id == item.id }
                               if (idx >= 0) {
                                 checklist[idx] = item.copy(text = safe)
+                                redoStack.clear()
                                 lastEditedMillis = System.currentTimeMillis()
                               }
                             }
@@ -1333,7 +1455,11 @@ fun NoteEditorSheet(
 
                       if (!isEffectivelyReadOnly) {
                         IconButton(
-                          onClick = { checklist.removeAll { it.id == item.id } },
+                          onClick = {
+                            checklist.removeAll { it.id == item.id }
+                            redoStack.clear()
+                            lastEditedMillis = System.currentTimeMillis()
+                          },
                           modifier = Modifier.size(28.dp)
                         ) {
                           Icon(
@@ -1398,23 +1524,57 @@ fun NoteEditorSheet(
                   )
                 } else {
                   val previewAnnotated = remember(
-                    previewMarkdownSource,
-                    textPrimary,
-                    textMuted,
-                    circleBtnBg,
+                    basePreviewAnnotated,
                     findQuery,
                     showFindBar,
-                    activeMatchOffset
+                    matchIndices,
+                    activeMatchOffset,
+                    activeMatchIndex,
+                    textPrimary,
                   ) {
-                    MarkdownFormatter.renderMarkdownPreview(
-                      rawText = previewMarkdownSource,
-                      primaryColor = textPrimary,
-                      secondaryColor = textMuted,
-                      accentColor = EditorCrimson,
-                      codeBgColor = circleBtnBg,
-                      findQuery = if (showFindBar) findQuery else "",
-                      activeMatchOffset = activeMatchOffset
-                    )
+                    if (!showFindBar || findQuery.isBlank() || basePreviewAnnotated.isEmpty() || matchIndices.isEmpty()) {
+                      basePreviewAnnotated
+                    } else {
+                      buildAnnotatedString {
+                        append(basePreviewAnnotated)
+                        val maxLen = basePreviewAnnotated.length
+                        val queryLen = findQuery.length.coerceAtLeast(1)
+                        val startIdx = if (matchIndices.size > 200 && activeMatchIndex > 100) {
+                          (activeMatchIndex - 100).coerceAtMost(matchIndices.size - 200)
+                        } else {
+                          0
+                        }
+                        val endIdx = (startIdx + 200).coerceAtMost(matchIndices.size)
+                        var activeHighlighted = false
+                        for (i in startIdx until endIdx) {
+                          val idx = matchIndices[i]
+                          if (idx in 0 until maxLen) {
+                            val isCurrent = idx == activeMatchOffset
+                            if (isCurrent) activeHighlighted = true
+                            addStyle(
+                              style = SpanStyle(
+                                background = EditorCrimson.copy(alpha = if (isCurrent) 0.65f else 0.25f),
+                                color = if (isCurrent) Color.White else textPrimary,
+                                fontWeight = FontWeight.Bold
+                              ),
+                              start = idx,
+                              end = (idx + queryLen).coerceAtMost(maxLen)
+                            )
+                          }
+                        }
+                        if (!activeHighlighted && activeMatchOffset in 0 until maxLen) {
+                          addStyle(
+                            style = SpanStyle(
+                              background = EditorCrimson.copy(alpha = 0.65f),
+                              color = Color.White,
+                              fontWeight = FontWeight.Bold
+                            ),
+                            start = activeMatchOffset,
+                            end = (activeMatchOffset + queryLen).coerceAtMost(maxLen)
+                          )
+                        }
+                      }
+                    }
                   }
                   Text(
                     text = previewAnnotated,
@@ -1474,9 +1634,11 @@ fun NoteEditorSheet(
                         if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
                         undoStack.add(lastUndoCheckpoint)
                         lastUndoCheckpoint = RichUndoSnapshot(
-                          editResult.value,
-                          editResult.document,
-                          editResult.activeTypingStyles
+                          title = title,
+                          checklist = checklist.toList(),
+                          value = editResult.value,
+                          document = editResult.document,
+                          activeStyles = editResult.activeTypingStyles
                         )
                       }
                       redoStack.clear()
@@ -1529,6 +1691,8 @@ fun NoteEditorSheet(
           AnimatedVisibility(visible = showVoiceRecorder && !isEffectivelyReadOnly) {
             VoiceRecorderBar(
               createOutputFile = createAudioFile,
+              onLaunchingSystemPicker = onLaunchingSystemPicker,
+              isAppLocked = isAppLocked,
               onCancel = { showVoiceRecorder = false },
               onSaved = { path, durationSec ->
                 attachments.add(
@@ -1767,48 +1931,45 @@ fun NoteEditorSheet(
         isArchived = initialNote.archived,
         isLocked = locked,
         readOnlyMode = readOnlyMode,
-        hasReminder = reminderAtMillis != null,
         appLockEnabled = appLockEnabled,
         onDismiss = { activeOverlaySheet = null },
-        onReminder = {
-          activeOverlaySheet = null
-          openReminderPicker()
-        },
-        onFindInNote = {
-          activeOverlaySheet = null
-          showFindBar = true
-        },
         onMakeCopy = {
           activeOverlaySheet = null
-          saveIfDirty(showToast = false)
-          onDuplicateNote(buildCurrentNote())
+          if (!initialNote.decryptionError) {
+            saveIfDirty(showToast = false)
+            onDuplicateNote(buildCurrentNote())
+          }
         },
         onSend = {
           activeOverlaySheet = null
           shareNoteWithAttachments()
         },
-        onLabels = {
-          activeOverlaySheet = EditorOverlaySheet.CATEGORY
-        },
         onArchiveToggle = {
           activeOverlaySheet = null
+          handledTerminalAction = true
           onArchiveToggle(buildCurrentNote())
         },
         onLockToggle = {
           activeOverlaySheet = null
-          locked = !locked
-          onShowToast(if (locked) "Note locked with PIN" else "Note unlocked")
+          if (!initialNote.decryptionError) {
+            locked = !locked
+            onShowToast(if (locked) "Note locked with PIN" else "Note unlocked")
+          }
         },
         onReadOnlyToggle = {
           activeOverlaySheet = null
-          readOnlyMode = !readOnlyMode
+          if (!initialNote.decryptionError) {
+            readOnlyMode = !readOnlyMode
+          }
         },
         onDelete = {
           activeOverlaySheet = null
+          handledTerminalAction = true
           onMoveToTrash(buildCurrentNote())
         },
         onRestore = {
           activeOverlaySheet = null
+          handledTerminalAction = true
           onRestoreFromTrash(buildCurrentNote())
         },
         onDeleteForever = {
@@ -1935,6 +2096,7 @@ fun NoteEditorSheet(
         TextButton(
           onClick = {
             showDeleteConfirm = false
+            handledTerminalAction = true
             onDeleteForever(buildCurrentNote())
           }
         ) {

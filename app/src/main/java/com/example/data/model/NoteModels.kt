@@ -129,6 +129,7 @@ data class NoteItem(
   val createdAtMillis: Long = System.currentTimeMillis(),
   val updatedAtMillis: Long = System.currentTimeMillis(),
   val wordCount: Int = 0,
+  val decryptionError: Boolean = false,
 ) {
   fun resolvedAttachments(): List<NoteAttachment> {
     if (attachments.isNotEmpty()) return attachments

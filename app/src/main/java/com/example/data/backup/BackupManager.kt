@@ -110,8 +110,12 @@ class BackupManager(private val context: Context) {
     if (mediaFile.length() > 10L * 1024L * 1024L) {
       return MediaEncodeResult.SkippedTooLarge
     }
+    val plainBytes = CryptoManager.readDecryptedMediaBytes(mediaFile) ?: return MediaEncodeResult.Missing
+    if (plainBytes.size > 10 * 1024 * 1024) {
+      return MediaEncodeResult.SkippedTooLarge
+    }
     val encoded = runCatching {
-      Base64.encodeToString(mediaFile.readBytes(), Base64.NO_WRAP)
+      Base64.encodeToString(plainBytes, Base64.NO_WRAP)
     }.getOrNull() ?: return MediaEncodeResult.Missing
     return MediaEncodeResult.Encoded(mediaFile.name, encoded)
   }
@@ -229,7 +233,7 @@ class BackupManager(private val context: Context) {
     if (outFile.exists()) {
       outFile = File(dir, "${UUID.randomUUID().toString().take(8)}_$sanitized")
     }
-    outFile.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
+    CryptoManager.writeEncryptedMediaFile(outFile, Base64.decode(base64, Base64.NO_WRAP))
     outFile.absolutePath
   }.getOrNull()
 

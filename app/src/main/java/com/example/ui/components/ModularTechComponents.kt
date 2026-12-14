@@ -20,7 +20,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,71 +89,6 @@ import com.example.ui.MainTab
 import com.example.ui.theme.LocalModularColors
 import com.example.ui.theme.SpaceMonoFontFamily
 import java.io.File
-
-@Composable
-fun ModularSegmentedSwitch(
-  checked: Boolean,
-  onToggle: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val modColors = LocalModularColors.current
-  BoxWithConstraints(
-    modifier = modifier
-      .fillMaxWidth()
-      .height(36.dp)
-      .clip(CircleShape)
-      .background(modColors.pillBg)
-      .border(1.dp, modColors.borderSubtle, CircleShape)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        role = Role.Switch,
-        onClickLabel = "Show pinned notes only",
-        onClick = onToggle
-      )
-      .padding(3.dp)
-  ) {
-    val thumbWidth = (maxWidth - 6.dp) / 2f
-    val thumbOffset by animateDpAsState(
-      targetValue = if (checked) thumbWidth else 0.dp,
-      animationSpec = spring(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMediumLow
-      ),
-      label = "modular_segmented_thumb"
-    )
-
-    Box(
-      modifier = Modifier
-        .offset(x = thumbOffset)
-        .width(thumbWidth)
-        .fillMaxHeight()
-        .clip(CircleShape)
-        .background(if (checked) modColors.accentRed else modColors.pillActiveBg)
-    )
-
-    Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-      Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-        Text(
-          text = "OFF",
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 0.6.sp,
-          color = if (!checked) modColors.pillActiveText else modColors.textSecondary
-        )
-      }
-      Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-        Text(
-          text = "ON",
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 0.6.sp,
-          color = if (checked) Color.White else modColors.textSecondary
-        )
-      }
-    }
-  }
-}
 
 @Composable
 fun ModularToggleSwitch(
@@ -428,6 +362,7 @@ fun ModularNoteCard(
   onLongClick: () -> Unit,
   onTogglePin: () -> Unit,
   modifier: Modifier = Modifier,
+  hideFolderBadge: Boolean = false,
 ) {
   val modColors = LocalModularColors.current
   val isCompact = cardSize == NoteCardSize.COMPACT
@@ -521,21 +456,28 @@ fun ModularNoteCard(
           } else {
             Box(
               modifier = Modifier
-                .size(28.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(CircleShape)
-                .background(if (note.pinned) modColors.accentRedSoft else modColors.pillBg)
                 .clickable {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onTogglePin()
                 },
               contentAlignment = Alignment.Center
             ) {
-              Icon(
-                imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                contentDescription = if (note.pinned) "Unpin note" else "Pin note",
-                tint = if (note.pinned) modColors.accentRed else modColors.textMuted,
-                modifier = Modifier.size(13.dp)
-              )
+              Box(
+                modifier = Modifier
+                  .size(28.dp)
+                  .clip(CircleShape)
+                  .background(if (note.pinned) modColors.accentRedSoft else modColors.pillBg),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = if (note.pinned) "Unpin note" else "Pin note",
+                  tint = if (note.pinned) modColors.accentRed else modColors.textMuted,
+                  modifier = Modifier.size(13.dp)
+                )
+              }
             }
           }
         }
@@ -729,22 +671,26 @@ fun ModularNoteCard(
           .fillMaxWidth()
           .padding(top = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = if (hideFolderBadge) Arrangement.End else Arrangement.SpaceBetween
       ) {
-        Box(
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(modColors.pillBg)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-          Text(
-            text = note.folder,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = modColors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+        if (!hideFolderBadge) {
+          Box(
+            modifier = Modifier
+              .weight(1f, fill = false)
+              .clip(CircleShape)
+              .background(modColors.pillBg)
+              .padding(horizontal = 8.dp, vertical = 3.dp)
+          ) {
+            Text(
+              text = note.folder,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = modColors.textSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+          Spacer(modifier = Modifier.width(6.dp))
         }
 
         Text(

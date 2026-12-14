@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,16 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tag
@@ -44,6 +39,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,11 +52,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -68,8 +63,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.example.R
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.model.AppThemeStyle
 import com.example.data.model.EditorTextSize
 import com.example.data.model.NoteCardSize
@@ -79,16 +75,13 @@ import com.example.ui.components.MobileBentoToggleSwitch
 import com.example.ui.components.ModularToggleSwitch
 import com.example.ui.components.PillToggleSwitch
 import com.example.ui.components.stretchOverscroll
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAppThemeStyle
 import com.example.ui.theme.LocalBentoColors
 import com.example.ui.theme.LocalMobileBentoColors
 import com.example.ui.theme.LocalModularColors
 import com.example.ui.theme.ModularRed
 import com.example.ui.theme.SignalOrange
-import com.example.ui.theme.SpaceMonoFontFamily
 import com.example.ui.theme.VioletPrimary
-import java.io.File
 
 @Composable
 fun SettingsScreen(
@@ -98,16 +91,15 @@ fun SettingsScreen(
   onToggleWordCount: () -> Unit,
   onSelectCardSize: (NoteCardSize) -> Unit,
   onSelectTextSize: (EditorTextSize) -> Unit,
-  onEditProfilePhoto: () -> Unit,
-  onRemoveProfilePhoto: () -> Unit,
   onSetupPin: (String) -> Unit,
   onDisablePin: () -> Unit,
+  onRequestChangePin: () -> Unit,
   onToggleBiometric: (Boolean) -> Unit,
   onToggleLockOnBackground: (Boolean) -> Unit,
   onToggleScreenShield: (Boolean) -> Unit,
+  onRequestExportDialog: () -> Unit,
   onRequestExport: (password: String?) -> Unit,
   onRequestImport: () -> Unit,
-  onResetSampleNotes: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalBentoColors.current
@@ -119,15 +111,33 @@ fun SettingsScreen(
   val accentColor = colors.accent
 
   val context = LocalContext.current
-  val biometricAvailable = remember(context) { BiometricHelper.isBiometricAvailable(context) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var biometricAvailable by remember(context) {
+    mutableStateOf(BiometricHelper.isBiometricAvailable(context))
+  }
+  DisposableEffect(lifecycleOwner, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        biometricAvailable = BiometricHelper.isBiometricAvailable(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   var showPinDialog by remember { mutableStateOf(false) }
   var showDisablePinConfirm by remember { mutableStateOf(false) }
   var showExportOptionsDialog by remember { mutableStateOf(false) }
-  var showResetConfirm by remember { mutableStateOf(false) }
 
-  val profileFile = remember(uiState.preferences.profileImagePath) {
-    uiState.preferences.profileImagePath?.let { File(it) }?.takeIf { it.exists() }
+  LaunchedEffect(uiState.openSetPinDialogTrigger) {
+    if (uiState.openSetPinDialogTrigger > 0) {
+      showPinDialog = true
+    }
+  }
+  LaunchedEffect(uiState.openExportDialogTrigger) {
+    if (uiState.openExportDialogTrigger > 0) {
+      showExportOptionsDialog = true
+    }
   }
 
   val screenBg = when (themeStyle) {
@@ -218,142 +228,6 @@ fun SettingsScreen(
               color = colors.textPrimary,
               letterSpacing = (-0.5).sp
             )
-          }
-        }
-      }
-
-      // Editable Profile & Brand Card
-      item(key = "brand_profile_card") {
-        val cardBg = when (themeStyle) {
-          AppThemeStyle.MOBILE_BENTO -> mbColors.bgCard
-          AppThemeStyle.MODULAR_TECH -> modColors.card
-          AppThemeStyle.BENTO_STUDIO -> colors.heroSurface
-        }
-        val titleColor = if (themeStyle == AppThemeStyle.BENTO_STUDIO) Color.White else colors.textPrimary
-        val subColor = if (themeStyle == AppThemeStyle.BENTO_STUDIO) Color(0xFFA0A0A5) else colors.textSecondary
-        Surface(
-          shape = RoundedCornerShape(if (isMobileBento) 22.dp else if (isModular) 24.dp else 26.dp),
-          color = cardBg,
-          border = when (themeStyle) {
-            AppThemeStyle.MOBILE_BENTO -> BorderStroke(1.dp, mbColors.borderSubtle)
-            AppThemeStyle.MODULAR_TECH -> BorderStroke(1.dp, modColors.borderSubtle)
-            AppThemeStyle.BENTO_STUDIO -> if (colors.isDark) BorderStroke(1.dp, colors.heroBorder) else null
-          },
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            Row(
-              modifier = Modifier.weight(1f),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .size(52.dp)
-                  .clip(RoundedCornerShape(16.dp))
-                  .clickable(onClick = onEditProfilePhoto)
-                  .testTag("settings_profile_photo_button")
-              ) {
-                if (profileFile != null) {
-                  AsyncImage(
-                    model = profileFile,
-                    contentDescription = "Profile photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .clip(RoundedCornerShape(16.dp))
-                      .border(1.5.dp, accentColor, RoundedCornerShape(16.dp))
-                  )
-                } else {
-                  Image(
-                    painter = painterResource(id = R.drawable.ic_launcher_logo_fg),
-                    contentDescription = "My Notes logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .clip(RoundedCornerShape(16.dp))
-                      .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
-                  )
-                }
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-                    .border(1.5.dp, cardBg, CircleShape),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.CameraAlt,
-                    contentDescription = "Edit photo",
-                    tint = Color.White,
-                    modifier = Modifier.size(10.dp)
-                  )
-                }
-              }
-
-              Column {
-                Text(
-                  text = if (themeStyle == AppThemeStyle.BENTO_STUDIO) "My Notes°" else "My Notes",
-                  fontSize = 15.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = titleColor
-                )
-                Text(
-                  text = if (profileFile != null) "Custom profile photo active" else "Offline · AES-256 Encrypted",
-                  fontFamily = if (isModular) SpaceMonoFontFamily else JetBrainsMonoFontFamily,
-                  fontSize = 11.sp,
-                  color = subColor
-                )
-              }
-            }
-
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Surface(
-                onClick = onEditProfilePhoto,
-                shape = CircleShape,
-                color = if (isMobileBento) mbColors.violetSoftBg else accentColor,
-                modifier = Modifier.testTag("change_profile_photo_button")
-              ) {
-                Text(
-                  text = if (profileFile != null) "Edit" else "Photo",
-                  color = if (isMobileBento) mbColors.violetText else Color.White,
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-              }
-
-              if (profileFile != null) {
-                Surface(
-                  onClick = onRemoveProfilePhoto,
-                  shape = CircleShape,
-                  color = if (isMobileBento) mbColors.roseSoftBg else colors.subtleFill,
-                  modifier = Modifier
-                    .size(34.dp)
-                    .testTag("remove_profile_photo_button")
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector = Icons.Filled.DeleteOutline,
-                      contentDescription = "Remove profile photo",
-                      tint = if (isMobileBento) mbColors.roseText else subColor,
-                      modifier = Modifier.size(16.dp)
-                    )
-                  }
-                }
-              }
-            }
           }
         }
       }
@@ -742,7 +616,7 @@ fun SettingsScreen(
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .clickable { showPinDialog = true }
+                  .clickable { onRequestChangePin() }
                   .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -809,82 +683,36 @@ fun SettingsScreen(
         }
       }
 
-      // Backup & Restore Actions (Export + Import + Reset)
+      // Backup & Restore Actions (Export + Import)
       item(key = "backup_actions") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            BackupActionCard(
-              icon = Icons.Filled.Download,
-              title = "Export JSON",
-              subtitle = "Save backup file",
-              tint = if (isMobileBento) mbColors.emeraldText else colors.textPrimary,
-              iconBg = if (isMobileBento) mbColors.emeraldSoftBg else colors.subtleFill,
-              cardBg = if (isMobileBento) mbColors.bgCard else if (isModular) modColors.card else colors.cardSurface,
-              onClick = { showExportOptionsDialog = true },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("export_backup_button")
-            )
-            BackupActionCard(
-              icon = Icons.Filled.Upload,
-              title = "Import Backup",
-              subtitle = "Restore from device",
-              tint = if (isMobileBento) mbColors.skyText else accentColor,
-              iconBg = if (isMobileBento) mbColors.skySoftBg else if (isModular) modColors.accentRedSoft else colors.heroBadgeBg,
-              cardBg = if (isMobileBento) mbColors.bgCard else if (isModular) modColors.card else colors.cardSurface,
-              onClick = onRequestImport,
-              modifier = Modifier
-                .weight(1f)
-                .testTag("import_backup_button")
-            )
-          }
-
-          Surface(
-            onClick = { showResetConfirm = true },
-            shape = RoundedCornerShape(22.dp),
-            color = if (isMobileBento) mbColors.bgCard else if (isModular) modColors.card else colors.cardSurface,
-            border = BorderStroke(1.dp, colors.borderSubtle),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          BackupActionCard(
+            icon = Icons.Filled.Download,
+            title = "Export JSON",
+            subtitle = "Save backup file",
+            tint = if (isMobileBento) mbColors.emeraldText else colors.textPrimary,
+            iconBg = if (isMobileBento) mbColors.emeraldSoftBg else colors.subtleFill,
+            cardBg = if (isMobileBento) mbColors.bgCard else if (isModular) modColors.card else colors.cardSurface,
+            onClick = onRequestExportDialog,
             modifier = Modifier
-              .fillMaxWidth()
-              .testTag("reset_notes_button")
-          ) {
-            Row(
-              modifier = Modifier.padding(16.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .size(36.dp)
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(if (isMobileBento) mbColors.roseSoftBg else if (isModular) modColors.accentRedSoft else colors.heroBadgeBg),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.RestartAlt,
-                  contentDescription = null,
-                  tint = if (isMobileBento) mbColors.roseText else accentColor,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
-              Column {
-                Text(
-                  text = "Reset Sample Notes",
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = colors.textPrimary
-                )
-                Text(
-                  text = "Restore starter notes and default folders",
-                  fontSize = 11.5.sp,
-                  color = colors.textSecondary
-                )
-              }
-            }
-          }
+              .weight(1f)
+              .testTag("export_backup_button")
+          )
+          BackupActionCard(
+            icon = Icons.Filled.Upload,
+            title = "Import Backup",
+            subtitle = "Restore from device",
+            tint = if (isMobileBento) mbColors.skyText else accentColor,
+            iconBg = if (isMobileBento) mbColors.skySoftBg else if (isModular) modColors.accentRedSoft else colors.heroBadgeBg,
+            cardBg = if (isMobileBento) mbColors.bgCard else if (isModular) modColors.card else colors.cardSurface,
+            onClick = onRequestImport,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("import_backup_button")
+          )
         }
       }
     }
@@ -925,31 +753,11 @@ fun SettingsScreen(
   if (showExportOptionsDialog) {
     ExportPasswordDialog(
       accentColor = accentColor,
+      hasLockedNotes = uiState.allNotes.any { it.locked },
       onDismiss = { showExportOptionsDialog = false },
       onExport = { password ->
         showExportOptionsDialog = false
         onRequestExport(password)
-      }
-    )
-  }
-
-  if (showResetConfirm) {
-    AlertDialog(
-      onDismissRequest = { showResetConfirm = false },
-      title = { Text("Reset Notes?") },
-      text = { Text("Replace all current notes and folders with default sample notes?") },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            showResetConfirm = false
-            onResetSampleNotes()
-          }
-        ) {
-          Text("Reset", color = accentColor, fontWeight = FontWeight.Bold)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
       }
     )
   }
@@ -1314,6 +1122,7 @@ private fun SetPinDialog(
 @Composable
 private fun ExportPasswordDialog(
   accentColor: Color,
+  hasLockedNotes: Boolean,
   onDismiss: () -> Unit,
   onExport: (String?) -> Unit,
 ) {
@@ -1327,6 +1136,14 @@ private fun ExportPasswordDialog(
           text = "Optional: Enter a password to encrypt your backup file with AES-256 before saving. Leave blank for standard JSON.",
           fontSize = 12.sp
         )
+        if (hasLockedNotes && password.isBlank()) {
+          Text(
+            text = "Warning: You have locked notes. Without a password, those notes will be readable inside the exported JSON.",
+            fontSize = 11.5.sp,
+            color = accentColor,
+            fontWeight = FontWeight.Medium
+          )
+        }
         OutlinedTextField(
           value = password,
           onValueChange = { password = it },

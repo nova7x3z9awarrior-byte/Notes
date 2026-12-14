@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
@@ -458,6 +457,7 @@ fun MobileBentoNoteCard(
   onLongClick: () -> Unit,
   onTogglePin: () -> Unit,
   modifier: Modifier = Modifier,
+  hideFolderBadge: Boolean = false,
 ) {
   val mbColors = LocalMobileBentoColors.current
   val (folderBg, folderText) = mobileBentoFolderColors(note.folder, mbColors)
@@ -550,21 +550,28 @@ fun MobileBentoNoteCard(
           } else {
             Box(
               modifier = Modifier
-                .size(26.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(CircleShape)
-                .background(if (note.pinned) mbColors.roseSoftBg else Color.Transparent)
                 .clickable {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onTogglePin()
                 },
               contentAlignment = Alignment.Center
             ) {
-              Icon(
-                imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                contentDescription = if (note.pinned) "Unpin note" else "Pin note",
-                tint = if (note.pinned) mbColors.roseText else mbColors.textMuted,
-                modifier = Modifier.size(14.dp)
-              )
+              Box(
+                modifier = Modifier
+                  .size(28.dp)
+                  .clip(CircleShape)
+                  .background(if (note.pinned) mbColors.roseSoftBg else Color.Transparent),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                  contentDescription = if (note.pinned) "Unpin note" else "Pin note",
+                  tint = if (note.pinned) mbColors.roseText else mbColors.textMuted,
+                  modifier = Modifier.size(14.dp)
+                )
+              }
             }
           }
         }
@@ -779,26 +786,28 @@ fun MobileBentoNoteCard(
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          horizontalArrangement = if (hideFolderBadge) Arrangement.End else Arrangement.SpaceBetween
         ) {
-          Box(
-            modifier = Modifier
-              .weight(1f, fill = false)
-              .clip(CircleShape)
-              .background(folderBg)
-              .padding(horizontal = 8.dp, vertical = 2.dp)
-          ) {
-            Text(
-              text = note.folder,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = folderText,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
+          if (!hideFolderBadge) {
+            Box(
+              modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(CircleShape)
+                .background(folderBg)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = note.folder,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = folderText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
 
-          Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+          }
 
           val dateStr = formatRelativeDate(note.updatedAtMillis)
           val metaText = if (showWordCount && note.wordCount > 0) "${note.wordCount}w · $dateStr" else dateStr
@@ -815,13 +824,3 @@ fun MobileBentoNoteCard(
   }
 }
 
-@Composable
-fun MobileBentoDefaultAppBadgeIcon(modifier: Modifier = Modifier) {
-  val mbColors = LocalMobileBentoColors.current
-  Icon(
-    imageVector = Icons.Filled.EditNote,
-    contentDescription = "My Notes profile",
-    tint = mbColors.violetText,
-    modifier = modifier.size(21.dp)
-  )
-}

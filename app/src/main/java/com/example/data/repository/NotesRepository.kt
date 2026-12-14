@@ -153,7 +153,9 @@ class NotesRepository(
 
   private fun ensureSampleGradientImagePath(): String? = runCatching {
     val outFile = File(mediaDir, "sample_gradient_concept.png")
-    if (outFile.exists() && outFile.length() > 0L) return@runCatching outFile.absolutePath
+    if (outFile.exists() && outFile.length() > 0L && CryptoManager.isEncryptedMediaFile(outFile)) {
+      return@runCatching outFile.absolutePath
+    }
     val w = 400
     val h = 220
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -189,10 +191,12 @@ class NotesRepository(
     }
     canvas.drawPath(wavePath, wavePaint)
 
-    outFile.outputStream().use { out ->
+    val pngBytes = java.io.ByteArrayOutputStream().use { out ->
       bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+      out.toByteArray()
     }
     bitmap.recycle()
+    CryptoManager.writeEncryptedMediaFile(outFile, pngBytes)
     outFile.absolutePath
   }.getOrNull()
 
@@ -297,9 +301,15 @@ class NotesRepository(
   }
 
   suspend fun saveNote(note: NoteItem) = withContext(Dispatchers.Default) {
+    if (note.decryptionError) return@withContext
     val checklistWords = WordCounter.countChecklistWords(note.checklist)
     val remainingBodyBudget = (MAX_NOTE_WORDS - checklistWords).coerceAtLeast(0)
-    val safeBody = WordCounter.enforceMaxWords(note.body, remainingBodyBudget)
+    val plainBodyWords = WordCounter.countWords(plainBodyText(note.body))
+    val safeBody = if (plainBodyWords > remainingBodyBudget) {
+      WordCounter.enforceMaxWords(note.body, remainingBodyBudget)
+    } else {
+      note.body
+    }
     val attachments = note.resolvedAttachments()
     val primaryPath = attachments.firstOrNull()?.path ?: note.mediaPath
     val audioSec = attachments.firstOrNull { it.type == NoteAttachmentType.AUDIO }?.durationSec
@@ -478,14 +488,6 @@ class NotesRepository(
       .forEach { path -> runCatching { File(path).delete() } }
   }
 
-  private fun deleteNoteMediaFiles(note: NoteItem) {
-    val paths = buildSet {
-      note.mediaPath?.takeIf { it.isNotBlank() }?.let { add(it) }
-      note.attachments.forEach { if (it.path.isNotBlank()) add(it.path) }
-    }
-    paths.forEach { path -> runCatching { File(path).delete() } }
-  }
-
   suspend fun deletePermanently(notes: List<NoteItem>) = withContext(Dispatchers.IO) {
     val deletedIds = notes.map { it.id }.toSet()
     val remaining = noteDao.getAllNotesSnapshot().filterNot { it.id in deletedIds }
@@ -538,23 +540,6 @@ class NotesRepository(
       FolderEntity(name = clean, createdAtMillis = System.currentTimeMillis(), sortOrder = existing.size)
     )
     return clean
-  }
-
-  suspend fun resetSampleNotes() = withContext(Dispatchers.IO) {
-    val profilePath = preferencesStore.preferencesFlow.first().profileImagePath
-    val all = noteDao.getAllNotesSnapshot()
-    all.forEach { entity ->
-      deleteNoteMediaFiles(decryptEntity(entity))
-    }
-    mediaDir.listFiles()?.forEach { file ->
-      if (file.absolutePath != profilePath) {
-        runCatching { file.delete() }
-      }
-    }
-    noteDao.deleteAllNotes()
-    noteDao.deleteAllFolders()
-    seedDefaultFolders()
-    seedSampleNotes()
   }
 
   data class ExportBackupStats(
@@ -662,10 +647,12 @@ class NotesRepository(
 
   suspend fun copyImageUriToPrivateStorage(sourceUri: Uri): String? = withContext(Dispatchers.IO) {
     runCatching {
-      val file = File(mediaDir, "img_${UUID.randomUUID()}.jpg")
-      context.contentResolver.openInputStream(sourceUri)?.use { input ->
-        file.outputStream().use { output -> input.copyTo(output) }
+      val bytes = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+        input.readBytes()
       } ?: return@runCatching null
+      if (bytes.isEmpty()) return@runCatching null
+      val file = File(mediaDir, "img_${UUID.randomUUID()}.jpg")
+      CryptoManager.writeEncryptedMediaFile(file, bytes)
       file.absolutePath
     }.getOrNull()
   }
@@ -674,15 +661,15 @@ class NotesRepository(
 
   fun createAudioFile(): File = File(mediaDir, "audio_${UUID.randomUUID()}.m4a")
 
-  suspend fun calculateStorageBytes(): Long = withContext(Dispatchers.IO) {
-    val dbFile = context.getDatabasePath("my_notes_offline.db")
-    val dbBytes = if (dbFile.exists()) dbFile.length() else 0L
-    val mediaBytes = mediaDir.listFiles()?.sumOf { it.length() } ?: 0L
-    dbBytes + mediaBytes
-  }
+  private fun plainBodyText(body: String): String =
+    if (hasPossibleMarkdownMarkers(body)) {
+      com.example.ui.components.MarkdownFormatter.toPlainText(body)
+    } else {
+      body
+    }
 
   private fun computeWordCount(note: NoteItem): Int {
-    val bodyWords = WordCounter.countWords(note.body)
+    val bodyWords = WordCounter.countWords(plainBodyText(note.body))
     val listWords = WordCounter.countChecklistWords(note.checklist)
     return bodyWords + listWords
   }
@@ -722,23 +709,31 @@ class NotesRepository(
   }
 
   private fun decryptEntity(entity: NoteEntity): NoteItem {
-    val checklistJson = CryptoManager.decryptLocal(entity.encryptedChecklistJson)
+    val titleRes = CryptoManager.decryptLocalResult(entity.encryptedTitle)
+    val bodyRes = CryptoManager.decryptLocalResult(entity.encryptedBody)
+    val checklistRes = CryptoManager.decryptLocalResult(entity.encryptedChecklistJson)
+    val mediaPathRes = CryptoManager.decryptLocalResult(entity.encryptedMediaPath)
+    val attachmentsRes = if (entity.encryptedAttachmentsJson.isNotBlank()) {
+      CryptoManager.decryptLocalResult(entity.encryptedAttachmentsJson)
+    } else {
+      Result.success("")
+    }
+    val hasDecryptionError =
+      titleRes.isFailure || bodyRes.isFailure || checklistRes.isFailure || mediaPathRes.isFailure || attachmentsRes.isFailure
+
+    val checklistJson = checklistRes.getOrDefault("")
     val records = if (checklistJson.isNotBlank()) {
       runCatching { checklistAdapter.fromJson(checklistJson) }.getOrNull().orEmpty()
     } else {
       emptyList()
     }
-    val attachmentsJson = if (entity.encryptedAttachmentsJson.isNotBlank()) {
-      CryptoManager.decryptLocal(entity.encryptedAttachmentsJson)
-    } else {
-      ""
-    }
+    val attachmentsJson = attachmentsRes.getOrDefault("")
     val attachmentRecords = if (attachmentsJson.isNotBlank()) {
       runCatching { attachmentAdapter.fromJson(attachmentsJson) }.getOrNull().orEmpty()
     } else {
       emptyList()
     }
-    val mediaPath = CryptoManager.decryptLocal(entity.encryptedMediaPath).takeIf { it.isNotBlank() }
+    val mediaPath = mediaPathRes.getOrDefault("").takeIf { it.isNotBlank() }
     val mode = NoteMode.fromString(entity.mode)
     val attachments = if (attachmentRecords.isNotEmpty()) {
       attachmentRecords.map {
@@ -760,10 +755,12 @@ class NotesRepository(
       emptyList()
     }
 
+    val safeTitle = if (titleRes.isFailure) "Decryption unavailable" else titleRes.getOrDefault("")
+
     return NoteItem(
       id = entity.id,
-      title = CryptoManager.decryptLocal(entity.encryptedTitle),
-      body = CryptoManager.decryptLocal(entity.encryptedBody),
+      title = safeTitle,
+      body = bodyRes.getOrDefault(""),
       folder = entity.folder.ifBlank { DEFAULT_FOLDER_NAME },
       mode = mode,
       checklist = records.map { ChecklistItem(it.id, it.text, it.done) },
@@ -780,6 +777,7 @@ class NotesRepository(
       createdAtMillis = entity.createdAtMillis,
       updatedAtMillis = entity.updatedAtMillis,
       wordCount = entity.wordCount,
+      decryptionError = hasDecryptionError,
     )
   }
 
