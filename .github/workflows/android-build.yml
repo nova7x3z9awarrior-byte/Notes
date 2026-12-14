@@ -43,19 +43,20 @@ jobs:
       - name: Generate temporary CI signing key
         shell: bash
         run: |
-          STORE_PASS="$(openssl rand -hex 16)"
-          KEY_PASS="$(openssl rand -hex 16)"
+          # PKCS12 uses the same password for the keystore and its private key.
+          SIGNING_PASS="$(openssl rand -hex 24)"
           keytool -genkeypair -v \
-            -keystore "$GITHUB_WORKSPACE/ci-upload-key.jks" \
-            -storepass "$STORE_PASS" \
-            -keypass "$KEY_PASS" \
+            -keystore "$GITHUB_WORKSPACE/ci-upload-key.p12" \
+            -storetype PKCS12 \
+            -storepass "$SIGNING_PASS" \
+            -keypass "$SIGNING_PASS" \
             -alias upload \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Temporary CI Build, OU=Development, O=Notes, L=CI, S=CI, C=US"
           {
-            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/ci-upload-key.jks"
-            echo "STORE_PASSWORD=$STORE_PASS"
-            echo "KEY_PASSWORD=$KEY_PASS"
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/ci-upload-key.p12"
+            echo "STORE_PASSWORD=$SIGNING_PASS"
+            echo "KEY_PASSWORD=$SIGNING_PASS"
           } >> "$GITHUB_ENV"
 
       - name: Make Gradle wrapper executable
