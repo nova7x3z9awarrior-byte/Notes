@@ -43,7 +43,6 @@ jobs:
       - name: Generate temporary CI signing key
         shell: bash
         run: |
-          # PKCS12 uses the same password for the keystore and its private key.
           SIGNING_PASS="$(openssl rand -hex 24)"
           keytool -genkeypair -v \
             -keystore "$GITHUB_WORKSPACE/ci-upload-key.p12" \
@@ -66,10 +65,16 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature
+        shell: bash
         run: |
-          APK="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
-          test -n "$APK"
-          apksigner verify --verbose "$APK"
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" || { echo "Release APK was not generated"; exit 1; }
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$APKSIGNER" || { echo "apksigner is missing at $APKSIGNER"; exit 1; }
+          "$APKSIGNER" verify --verbose "$APK"
+          echo "Verified APK: $APK"
+          ls -lh "$APK"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v7
