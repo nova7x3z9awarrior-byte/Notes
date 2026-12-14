@@ -1,0 +1,6 @@
+{
+  "name": "My Notes",
+  "description": "An offline, encrypted minimalist notes app inspired by Google Keep with 100,000-word notes, full-text search, checklists, drawings, voice notes, and JSON backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

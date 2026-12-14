@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>My Notes° — Minimalist Notes</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-studio: #E5E5E0;
+      --bg-app: #F4F4F1;
+      --surface-white: #FFFFFF;
+      --surface-dark: #111111;
+      --accent-orange: #FF4514;
+      --text-primary: #111111;
+      --text-secondary: #787873;
+      --border-subtle: rgba(17, 17, 17, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-studio);
+      color: var(--text-primary);
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100vh;
+      background-color: var(--bg-app);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    @media (min-width: 520px) {
+      body {
+        padding: 20px 16px;
+        align-items: center;
+      }
+      .app-shell {
+        min-height: 840px;
+        max-height: 900px;
+        border-radius: 40px;
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.12),
+          0 0 0 8px #181818,
+          0 0 0 10px rgba(255, 255, 255, 0.4);
+      }
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding-bottom: 176px;
+      scrollbar-width: none;
+    }
+    .scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    .bg-dot-matrix {
+      background-image: radial-gradient(rgba(17, 17, 17, 0.13) 1.25px, transparent 1.25px);
+      background-size: 10px 10px;
+    }
+
+    .bg-dot-matrix-dark {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1.2px, transparent 1.2px);
+      background-size: 10px 10px;
+    }
+
+    .hatched-orange {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        #FF4514,
+        #FF4514 2.5px,
+        rgba(255, 69, 20, 0.15) 2.5px,
+        rgba(255, 69, 20, 0.15) 6.5px
+      );
+    }
+
+    .bento-card {
+      background: var(--surface-white);
+      border-radius: 22px;
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.025);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .bento-card-interactive:active {
+      transform: scale(0.98);
+    }
+
+    .dark-card {
+      background: var(--surface-dark);
+      color: #FFFFFF;
+      border-radius: 26px;
+      box-shadow: 0 12px 28px rgba(17, 17, 17, 0.18);
+    }
+
+    /* 2 Notes per Row Grid */
+    .notes-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .note-tile {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 142px;
+    }
+
+    .pill-toggle {
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      background: #2C2C2E;
+      position: relative;
+      transition: background-color 0.22s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .pill-toggle.active {
+      background: var(--accent-orange);
+    }
+    .pill-toggle-knob {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .pill-toggle.active .pill-toggle-knob {
+      transform: translateX(20px);
+    }
+
+    /* Footer Floating Pill Nav */
+    .floating-nav-wrap {
+      position: absolute;
+      bottom: 18px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 30;
+      padding: 0 20px;
+    }
+
+    .floating-nav {
+      pointer-events: auto;
+      background: #141414;
+      border-radius: 999px;
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.26), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+
+    .nav-btn {
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #8A8A8E;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.18s ease;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+    }
+
+    .nav-btn.active {
+      background: rgba(255, 255, 255, 0.13);
+      color: #FFFFFF;
+    }
+
+    /* Speed-Dial Backdrop */
+    .speed-dial-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(17, 17, 17, 0.42);
+      backdrop-filter: blur(3px);
+      z-index: 35;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .speed-dial-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Floating '+' Button & Upward Speed-Dial ABOVE the Footer */
+    .fab-speed-dial-wrap {
+      position: absolute;
+      bottom: 112px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      z-index: 40;
+      pointer-events: none;
+    }
+
+    .speed-dial-menu {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 9px;
+      pointer-events: none;
+    }
+    .speed-dial-menu.open {
+      pointer-events: auto;
+    }
+
+    .speed-dial-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #141414;
+      color: #FFFFFF;
+      padding: 11px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+      cursor: pointer;
+      opacity: 0;
+      transform: translateY(18px) scale(0.85);
+      transition:
+        opacity 0.22s ease,
+        transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+        background-color 0.16s ease;
+    }
+
+    .speed-dial-item:hover {
+      background: #FF4514;
+      border-color: #FF4514;
+    }
+
+    .speed-dial-menu.open .speed-dial-item {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .speed-dial-menu.open .speed-dial-item:nth-child(5) { transition-delay: 0.02s; }
+    .speed-dial-menu.open .speed-dial-item:nth-child(4) { transition-delay: 0.05s; }
+    .speed-dial-menu.open .speed-dial-item:nth-child(3) { transition-delay: 0.08s; }
+    .speed-dial-menu.open .speed-dial-item:nth-child(2) { transition-delay: 0.11s; }
+    .speed-dial-menu.open .speed-dial-item:nth-child(1) { transition-delay: 0.14s; }
+
+    .fab-main {
+      pointer-events: auto;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--accent-orange);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      cursor: pointer;
+      box-shadow:
+        0 12px 28px rgba(255, 69, 20, 0.44),
+        0 4px 12px rgba(0, 0, 0, 0.16);
+      transition:
+        transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+        background-color 0.2s ease,
+        border-radius 0.2s ease;
+    }
+
+    .fab-main.open {
+      background: #141414;
+      transform: rotate(45deg);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .fab-main:active {
+      transform: scale(0.92);
+    }
+    .fab-main.open:active {
+      transform: rotate(45deg) scale(0.92);
+    }
+
+    /* Dark Mode Theme */
+    body.dark-mode {
+      background-color: #060607;
+    }
+    .app-shell.dark-mode {
+      background-color: #0D0D0F;
+      color: #F5F5F7;
+    }
+    .app-shell.dark-mode .bento-card {
+      background: #1A1A1D;
+      border-color: rgba(255, 255, 255, 0.08);
+      color: #F5F5F7;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+    .app-shell.dark-mode .dark-card {
+      background: #161618;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .app-shell.dark-mode .text-\[\#111111\] {
+      color: #F5F5F7 !important;
+    }
+    .app-shell.dark-mode .text-\[\#787873\] {
+      color: #9A9AA0 !important;
+    }
+    .app-shell.dark-mode .bg-white {
+      background-color: #1A1A1D !important;
+      color: #F5F5F7;
+    }
+    .app-shell.dark-mode .bg-\[\#F4F4F1\] {
+      background-color: #252529 !important;
+      color: #F5F5F7 !important;
+    }
+    .app-shell.dark-mode .border-black\/5,
+    .app-shell.dark-mode .border-black\/10 {
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    .app-shell.dark-mode .divide-black\/5 > :not([hidden]) ~ :not([hidden]) {
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    .app-shell.dark-mode .modal-sheet {
+      background: #141416;
+      color: #F5F5F7;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .app-shell.dark-mode input,
+    .app-shell.dark-mode textarea,
+    .app-shell.dark-mode select {
+      color: #F5F5F7;
+    }
+    .app-shell.dark-mode .floating-nav {
+      background: #1C1C1F;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .app-shell.dark-mode .bg-dot-matrix {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1.25px, transparent 1.25px);
+    }
+    .app-shell.dark-mode .speed-dial-item {
+      background: #232327;
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    .app-shell.dark-mode .speed-dial-item:hover {
+      background: #FF4514;
+      border-color: #FF4514;
+    }
+    .app-shell.dark-mode [data-folder-pill].bg-\[\#111111\] {
+      background-color: #FF4514 !important;
+      color: #FFFFFF !important;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(17, 17, 17, 0.48);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-height: 92%;
+      background: var(--bg-app);
+      border-radius: 30px 30px 0 0;
+      padding: 18px 20px 26px;
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-backdrop.open .modal-sheet {
+      transform: translateY(0);
+    }
+
+    .toast {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-20px);
+      background: #111111;
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+      white-space: nowrap;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .dot-cell {
+      width: 5.5px;
+      height: 5.5px;
+      border-radius: 50%;
+      transition: background-color 0.2s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <div id="toast" class="toast" role="status" aria-live="polite">
+      <span class="w-2 h-2 rounded-full bg-[#FF4514]"></span>
+      <span id="toastText">Saved</span>
+    </div>
+
+    <div class="px-6 pt-3.5 pb-1 flex items-center justify-between text-[12px] font-semibold tracking-tight select-none">
+      <span id="liveClock">9:41</span>
+      <div class="hidden sm:block w-24 h-5 bg-[#111111] rounded-full"></div>
+      <div class="flex items-center gap-1.5 text-[#111111]">
+        <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor"><rect x="0" y="6" width="2.2" height="4" rx="0.6"/><rect x="3.5" y="4" width="2.2" height="6" rx="0.6"/><rect x="7" y="2" width="2.2" height="8" rx="0.6"/><rect x="10.5" y="0" width="2.2" height="10" rx="0.6"/></svg>
+        <svg width="18" height="10" viewBox="0 0 20 11" fill="none"><rect x="0.75" y="0.75" width="16" height="9.5" rx="2.4" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="2.5" width="12.5" height="6" rx="1" fill="currentColor"/><path d="M18 3.8V7.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+
+    <main class="scroll-area px-5 pt-2" id="mainScroll">
+      <!-- VIEW 1: NOTES HOME -->
+      <section id="view-home" class="space-y-4">
+        <header class="flex items-center justify-between pt-1">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-[#111111] text-white flex items-center justify-center font-bold text-sm tracking-tight relative">
+              MN
+              <span class="w-2.5 h-2.5 rounded-full bg-[#FF4514] border-2 border-[#F4F4F1] absolute -bottom-0.5 -right-0.5"></span>
+            </div>
+            <div>
+              <p class="text-[11px] text-[#787873] font-medium leading-none mb-1" id="greetingText">Good morning</p>
+              <h1 class="text-[16px] font-bold tracking-tight leading-none flex items-center gap-1">
+                My Notes<span class="text-[#FF4514]">°</span>
+              </h1>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="themeToggleBtn" class="w-10 h-10 rounded-full bg-white border border-black/5 flex items-center justify-center text-[#111111] hover:bg-black/5 transition cursor-pointer" aria-label="Toggle dark mode" title="Toggle Dark Mode">
+              <svg id="iconSun" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+              <svg id="iconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
+            <button id="toggleSearchBtn" class="w-10 h-10 rounded-full bg-white border border-black/5 flex items-center justify-center text-[#111111] hover:bg-black/5 transition cursor-pointer" aria-label="Search notes">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="searchBarWrap" class="hidden">
+          <div class="relative flex items-center">
+            <svg class="absolute left-3.5 text-[#787873]" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="searchInput" type="text" placeholder="Search notes..." class="w-full bg-white border border-black/10 rounded-2xl py-2.5 pl-10 pr-10 text-sm focus:outline-none focus:border-[#FF4514] transition" />
+            <button id="clearSearchBtn" class="hidden absolute right-3 text-xs font-medium text-[#787873] hover:text-[#111111] cursor-pointer">Clear</button>
+          </div>
+        </div>
+
+        <!-- Hero Dark Card -->
+        <div class="dark-card p-5 relative overflow-hidden bg-dot-matrix-dark">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2 text-xs text-white/70 font-medium">
+              <span>All notes</span>
+              <span class="w-1 h-1 rounded-full bg-white/40"></span>
+              <span class="font-mono-tech text-[11px] text-white/50">v2.0</span>
+            </div>
+            <button id="heroFilterBtn" class="bg-white/10 hover:bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full flex items-center gap-1 transition cursor-pointer">
+              <span id="heroFolderLabel">ALL</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+
+          <div class="flex items-baseline gap-1.5 mb-3">
+            <span id="heroTotalNotes" class="text-[40px] font-semibold tracking-tight leading-none">6</span>
+            <span class="text-[20px] font-normal text-white/45 leading-none">notes</span>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div class="inline-flex items-center gap-1.5 bg-[#FF4514]/15 border border-[#FF4514]/25 text-[#FF6B42] text-[11px] font-medium px-2.5 py-1 rounded-full">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+              <span id="heroWeeklyDelta">+3 added this week</span>
+            </div>
+
+            <div class="flex items-center">
+              <span class="w-5 h-5 rounded-full bg-[#FF4514] inline-block"></span>
+              <span class="w-5 h-5 rounded-full bg-white/90 -ml-2 inline-block"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact 2-Column Bento Row -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bento-card p-3.5 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] text-[#787873] font-medium">Pinned</span>
+                <span class="text-[10px] font-mono-tech text-[#787873]" id="pinnedRatioText">2/6</span>
+              </div>
+              <div class="text-[20px] font-bold tracking-tight mt-0.5" id="pinnedCountBig">2 <span class="text-xs font-normal text-[#787873]">notes</span></div>
+            </div>
+            <div id="pinnedDotsRow" class="flex items-center gap-1 mt-2.5 flex-wrap"></div>
+          </div>
+
+          <div class="dark-card p-3.5 flex items-center justify-between rounded-[22px]">
+            <div>
+              <p class="text-[11px] text-white/60 leading-tight">Pinned only</p>
+              <p id="focusModeLabel" class="text-[14px] font-semibold text-white mt-0.5">All notes</p>
+            </div>
+            <button id="pinnedOnlyToggle" class="pill-toggle" role="switch" aria-checked="false" aria-label="Filter pinned notes only">
+              <span class="pill-toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Folder Filter Pills -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1" id="folderFilterPills"></div>
+
+        <!-- 2 Notes Per Row Grid -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5 px-0.5">
+            <h2 class="text-[15px] font-semibold tracking-tight">Recent <span class="text-[#787873] font-normal">notes</span></h2>
+            <span id="notesCountLabel" class="text-xs text-[#787873] font-mono-tech">0 items</span>
+          </div>
+          <div id="notesList" class="notes-grid-2"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: FOLDERS -->
+      <section id="view-folders" class="hidden space-y-4">
+        <header class="flex items-center justify-between pt-1">
+          <div>
+            <p class="text-[11px] text-[#787873] font-medium">Organization</p>
+            <h1 class="text-[24px] font-semibold tracking-tight">My <span class="text-[#787873] font-normal">Folders</span></h1>
+          </div>
+          <button id="newFolderBtn" class="bg-[#111111] text-white text-xs font-medium px-3.5 py-2 rounded-full flex items-center gap-1.5 hover:bg-black/85 transition cursor-pointer">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+            Folder
+          </button>
+        </header>
+
+        <div id="foldersGrid" class="grid grid-cols-2 gap-3"></div>
+
+        <div class="bento-card p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs text-[#787873] font-medium">Local storage</p>
+              <p class="text-lg font-bold tracking-tight mt-0.5"><span id="vaultUsedPct">14</span>% <span class="text-xs font-normal text-[#787873]">used</span></p>
+            </div>
+            <span class="font-mono-tech text-xs px-2.5 py-1 rounded-full bg-[#F4F4F1] text-[#111111]" id="vaultKbText">2 KB</span>
+          </div>
+          <div class="w-full h-5 rounded-full bg-[#F4F4F1] overflow-hidden p-1 flex items-center">
+            <div id="vaultBarFill" class="h-full rounded-full hatched-orange transition-all duration-300" style="width: 14%;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SETTINGS -->
+      <section id="view-settings" class="hidden space-y-4">
+        <header class="pt-1">
+          <p class="text-[11px] text-[#787873] font-medium">Preferences</p>
+          <h1 class="text-[24px] font-semibold tracking-tight">App <span class="text-[#787873] font-normal">Settings</span></h1>
+        </header>
+
+        <div class="dark-card p-5 flex items-center justify-between">
+          <div class="flex items-center gap-3.5">
+            <div class="w-12 h-12 rounded-full bg-[#FF4514] text-white flex items-center justify-center font-bold text-lg">MN</div>
+            <div>
+              <h3 class="font-semibold text-[15px]">My Notes°</h3>
+              <p class="text-xs text-white/60 font-mono-tech">Local-first · Auto-saved</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-card divide-y divide-black/5 overflow-hidden">
+          <div class="p-4 flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Dark mode</p>
+              <p class="text-xs text-[#787873]">Obsidian &amp; signal orange theme</p>
+            </div>
+            <button id="settingDarkMode" class="pill-toggle active" role="switch" aria-checked="true">
+              <span class="pill-toggle-knob"></span>
+            </button>
+          </div>
+          <div class="p-4 flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Show word count</p>
+              <p class="text-xs text-[#787873]">Display word metrics on note cards</p>
+            </div>
+            <button id="settingWordCount" class="pill-toggle active" role="switch" aria-checked="true">
+              <span class="pill-toggle-knob"></span>
+            </button>
+          </div>
+          <div class="p-4 flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Compact preview</p>
+              <p class="text-xs text-[#787873]">2-line snippets on home grid</p>
+            </div>
+            <button id="settingCompact" class="pill-toggle" role="switch" aria-checked="false">
+              <span class="pill-toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="exportJsonBtn" class="bento-card bento-card-interactive p-4 text-left cursor-pointer">
+            <div class="w-9 h-9 rounded-full bg-[#F4F4F1] flex items-center justify-center mb-2.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <p class="text-sm font-semibold">Export JSON</p>
+            <p class="text-[11px] text-[#787873]">Download backup</p>
+          </button>
+
+          <button id="resetDemoBtn" class="bento-card bento-card-interactive p-4 text-left cursor-pointer">
+            <div class="w-9 h-9 rounded-full bg-[#FF4514]/10 text-[#FF4514] flex items-center justify-center mb-2.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            </div>
+            <p class="text-sm font-semibold">Reset Notes</p>
+            <p class="text-[11px] text-[#787873]">Restore sample notes</p>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Speed-Dial Backdrop -->
+    <div id="speedDialBackdrop" class="speed-dial-backdrop"></div>
+
+    <!-- Floating '+' Button & Upward Speed-Dial Menu ABOVE the Footer -->
+    <div class="fab-speed-dial-wrap">
+      <div id="speedDialMenu" class="speed-dial-menu" aria-hidden="true">
+        <button type="button" class="speed-dial-item" data-create-mode="image">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          <span>Image</span>
+        </button>
+        <button type="button" class="speed-dial-item" data-create-mode="drawing">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
+          <span>Drawing</span>
+        </button>
+        <button type="button" class="speed-dial-item" data-create-mode="audio">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span>Audio</span>
+        </button>
+        <button type="button" class="speed-dial-item" data-create-mode="list">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m5 8 1.5 1.5L9 7"/><line x1="13" y1="8" x2="21" y2="8"/><rect x="3" y="13" width="6" height="6" rx="1"/><line x1="13" y1="16" x2="21" y2="16"/></svg>
+          <span>List</span>
+        </button>
+        <button type="button" class="speed-dial-item" data-create-mode="text">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          <span>Text</span>
+        </button>
+      </div>
+
+      <button id="fabMainBtn" class="fab-main" aria-label="Create note menu" aria-expanded="false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+
+    <!-- Bottom Floating Pill Footer -->
+    <div class="floating-nav-wrap">
+      <nav class="floating-nav" aria-label="Main navigation">
+        <button class="nav-btn active" data-tab="home" aria-label="Notes">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Notes</span>
+        </button>
+        <button class="nav-btn" data-tab="folders" aria-label="Folders">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+          <span>Folders</span>
+        </button>
+        <button class="nav-btn" data-tab="settings" aria-label="Settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- NOTE EDITOR MODAL -->
+    <div id="editorModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
+      <div class="modal-sheet">
+        <div class="w-10 h-1 rounded-full bg-black/15 mx-auto mb-3"></div>
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <button id="editorCloseBtn" class="w-9 h-9 rounded-full bg-white border border-black/5 flex items-center justify-center cursor-pointer" aria-label="Close editor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+            <select id="editorFolderSelect" class="bg-white border border-black/10 rounded-full px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer"></select>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button id="editorPinBtn" class="w-9 h-9 rounded-full bg-white border border-black/5 flex items-center justify-center text-[#787873] cursor-pointer" title="Pin note" aria-label="Pin note">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
+            </button>
+            <button id="editorDeleteBtn" class="hidden w-9 h-9 rounded-full bg-red-50 text-red-600 flex items-center justify-center cursor-pointer" title="Delete note" aria-label="Delete note">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+            <button id="editorSaveBtn" class="bg-[#FF4514] text-white text-xs font-semibold px-4 py-2 rounded-full hover:bg-[#E83B0C] transition cursor-pointer">
+              Save
+            </button>
+          </div>
+        </div>
+
+        <h2 id="editorModalTitle" class="sr-only">Note Editor</h2>
+
+        <div class="flex-1 overflow-y-auto space-y-3 pr-0.5">
+          <div class="flex items-center justify-between">
+            <input id="editorTitleInput" type="text" placeholder="Note title..." class="flex-1 bg-transparent text-[22px] font-bold tracking-tight focus:outline-none placeholder:text-[#A1A19C]" />
+            <span id="editorModeBadge" class="font-mono-tech text-[10px] uppercase px-2 py-0.5 rounded-full bg-[#111111] text-white">TEXT</span>
+          </div>
+
+          <!-- Image Mode Panel -->
+          <div id="panelImage" class="hidden bg-white rounded-2xl p-4 border border-black/5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold">Attach Image</span>
+              <label class="text-xs font-semibold text-[#FF4514] cursor-pointer">
+                Choose file
+                <input id="imageFileInput" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+            <img id="editorImagePreview" alt="Note attachment" class="hidden w-full max-h-44 object-cover rounded-xl border border-black/5" />
+          </div>
+
+          <!-- Drawing Mode Panel -->
+          <div id="panelDrawing" class="hidden bg-white rounded-2xl p-3 border border-black/5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold">Sketchpad</span>
+              <button type="button" id="clearCanvasBtn" class="text-xs font-semibold text-[#FF4514] cursor-pointer">Clear</button>
+            </div>
+            <canvas id="drawingCanvas" width="360" height="170" class="w-full h-40 bg-[#F4F4F1] rounded-xl touch-none cursor-crosshair"></canvas>
+          </div>
+
+          <!-- Audio Mode Panel -->
+          <div id="panelAudio" class="hidden bg-white rounded-2xl p-4 border border-black/5 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <button type="button" id="audioRecBtn" class="w-10 h-10 rounded-full bg-[#FF4514] text-white flex items-center justify-center cursor-pointer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              </button>
+              <div>
+                <p id="audioStatusText" class="text-xs font-semibold">Tap to record voice note</p>
+                <p id="audioTimerText" class="font-mono-tech text-[11px] text-[#787873]">00:00</p>
+              </div>
+            </div>
+            <span class="font-mono-tech text-[10px] px-2 py-1 rounded-full bg-[#F4F4F1]">VOICE</span>
+          </div>
+
+          <!-- List Mode Panel -->
+          <div id="panelList" class="hidden bg-white rounded-2xl p-4 border border-black/5 space-y-2">
+            <div id="editorChecklistItems" class="space-y-2"></div>
+            <div class="flex items-center gap-2 pt-2 border-t border-black/5">
+              <input id="newChecklistItemInput" type="text" placeholder="Add list item..." class="flex-1 text-sm bg-[#F4F4F1] rounded-xl px-3 py-2 focus:outline-none" />
+              <button type="button" id="addChecklistItemBtn" class="bg-[#111111] text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">Add</button>
+            </div>
+          </div>
+
+          <!-- Standard Text Body -->
+          <textarea id="editorBodyInput" rows="8" placeholder="Write your note here..." class="w-full bg-white rounded-2xl p-4 text-sm leading-relaxed border border-black/5 focus:outline-none focus:border-[#FF4514] resize-none"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONFIRM / NEW FOLDER MODAL -->
+    <div id="promptModal" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet !rounded-t-[28px] !max-h-[45%]">
+        <div class="w-10 h-1 rounded-full bg-black/15 mx-auto mb-4"></div>
+        <h3 id="promptTitle" class="text-lg font-bold mb-1">Confirm</h3>
+        <p id="promptDesc" class="text-xs text-[#787873] mb-4">Are you sure?</p>
+        <input id="promptInput" type="text" class="hidden w-full bg-white border border-black/10 rounded-2xl px-4 py-3 text-sm mb-4 focus:outline-none focus:border-[#FF4514]" placeholder="Folder name..." />
+        <div class="grid grid-cols-2 gap-2.5 mt-auto">
+          <button id="promptCancelBtn" class="py-3 rounded-2xl bg-white border border-black/10 text-sm font-semibold cursor-pointer">Cancel</button>
+          <button id="promptConfirmBtn" class="py-3 rounded-2xl bg-[#FF4514] text-white text-sm font-semibold cursor-pointer">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'my_notes_bento_v5';
+
+    const DEFAULT_STATE = {
+      folders: ['Work', 'Personal', 'Ideas', 'Journal'],
+      settings: {
+        darkMode: true,
+        showWordCount: true,
+        compactCards: false,
+        pinnedOnly: false
+      },
+      activeFolder: 'All',
+      activeTab: 'home',
+      notes: [
+        {
+          id: 'n1',
+          title: 'Design System',
+          body: 'Keep surfaces tactile and quiet. Reserve signal orange (#FF4514) for key actions.',
+          folder: 'Ideas',
+          mode: 'text',
+          pinned: true,
+          updatedAt: '09:15'
+        },
+        {
+          id: 'n2',
+          title: 'Q1 Launch Plan',
+          body: 'Finalize onboarding, dot-matrix cards, and beta invites.',
+          folder: 'Work',
+          mode: 'text',
+          pinned: true,
+          updatedAt: '08:24'
+        },
+        {
+          id: 'n3',
+          title: 'Creative Act',
+          body: 'Notice what catches your attention before trying to analyze why.',
+          folder: 'Journal',
+          mode: 'text',
+          pinned: false,
+          updatedAt: 'Yesterday'
+        },
+        {
+          id: 'n4',
+          title: 'Weekend Trip',
+          body: 'Camera, charger, notebook, sunglasses, and espresso thermos.',
+          folder: 'Personal',
+          mode: 'text',
+          pinned: false,
+          updatedAt: 'Dec 12'
+        },
+        {
+          id: 'n5',
+          title: 'API Sync Notes',
+          body: 'Local-first storage with optimistic UI updates and JSON backup.',
+          folder: 'Work',
+          mode: 'text',
+          pinned: false,
+          updatedAt: 'Dec 11'
+        },
+        {
+          id: 'n6',
+          title: 'Coffee Ratio',
+          body: '18g beans to 300ml water at 93°C. 40s bloom.',
+          folder: 'Personal',
+          mode: 'text',
+          pinned: false,
+          updatedAt: 'Dec 09'
+        }
+      ]
+    };
+
+    let state = loadState();
+    let searchQuery = '';
+    let editingNoteId = null;
+    let draftNote = null;
+    let promptCallback = null;
+    let speedDialOpen = false;
+    let audioInterval = null;
+    let audioSeconds = 0;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.notes)) return parsed;
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    function countWords(text) {
+      const cleaned = (text || '').trim();
+      return cleaned ? cleaned.split(/\s+/).length : 0;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // --- Speed Dial Toggle ---
+    function setSpeedDial(open) {
+      speedDialOpen = open;
+      document.getElementById('fabMainBtn').classList.toggle('open', open);
+      document.getElementById('fabMainBtn').setAttribute('aria-expanded', String(open));
+      document.getElementById('speedDialMenu').classList.toggle('open', open);
+      document.getElementById('speedDialMenu').setAttribute('aria-hidden', String(!open));
+      document.getElementById('speedDialBackdrop').classList.toggle('open', open);
+    }
+
+    // --- Render Home ---
+    function renderHome() {
+      const total = state.notes.length;
+      const pinnedCount = state.notes.filter(n => n.pinned).length;
+
+      document.getElementById('heroTotalNotes').textContent = total;
+      document.getElementById('heroFolderLabel').textContent = state.activeFolder.toUpperCase();
+      document.getElementById('heroWeeklyDelta').textContent = `+${Math.max(1, Math.min(total, 3))} added this week`;
+
+      document.getElementById('pinnedCountBig').innerHTML = `${pinnedCount} <span class="text-xs font-normal text-[#787873]">notes</span>`;
+      document.getElementById('pinnedRatioText').textContent = `${pinnedCount}/${total}`;
+
+      const dotsRow = document.getElementById('pinnedDotsRow');
+      const maxDots = 10;
+      const litDots = total ? Math.max(pinnedCount > 0 ? 1 : 0, Math.round((pinnedCount / Math.max(total, 1)) * maxDots)) : 0;
+      dotsRow.innerHTML = Array.from({ length: maxDots }, (_, idx) => {
+        const isLit = idx < litDots;
+        return `<span class="dot-cell" style="background:${isLit ? '#111111' : '#DFDFDA'}"></span>`;
+      }).join('');
+
+      const toggle = document.getElementById('pinnedOnlyToggle');
+      const focusLabel = document.getElementById('focusModeLabel');
+      toggle.classList.toggle('active', state.settings.pinnedOnly);
+      toggle.setAttribute('aria-checked', String(state.settings.pinnedOnly));
+      focusLabel.textContent = state.settings.pinnedOnly ? 'Pinned' : 'All notes';
+
+      const pillsWrap = document.getElementById('folderFilterPills');
+      const folderTabs = ['All', ...state.folders];
+      pillsWrap.innerHTML = folderTabs.map(f => {
+        const active = state.activeFolder === f;
+        return `<button data-folder-pill="${escapeHtml(f)}" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+          active ? 'bg-[#111111] text-white' : 'bg-white text-[#787873] border border-black/5 hover:text-[#111111]'
+        }">${escapeHtml(f)}</button>`;
+      }).join('');
+
+      let filtered = state.notes.filter(n => {
+        if (state.settings.pinnedOnly && !n.pinned) return false;
+        if (state.activeFolder !== 'All' && n.folder !== state.activeFolder) return false;
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          return (
+            n.title.toLowerCase().includes(q) ||
+            n.body.toLowerCase().includes(q) ||
+            n.folder.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+      document.getElementById('notesCountLabel').textContent = `${filtered.length} ${filtered.length === 1 ? 'note' : 'notes'}`;
+
+      const listEl = document.getElementById('notesList');
+      if (!filtered.length) {
+        listEl.className = '';
+        listEl.innerHTML = `
+          <div class="bento-card p-8 text-center">
+            <p class="text-sm font-semibold">No notes found</p>
+            <p class="text-xs text-[#787873] mt-1">Tap the orange + button to create one.</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.className = 'notes-grid-2';
+      listEl.innerHTML = filtered.map(note => {
+        const words = countWords(note.body);
+        const modeTag = note.mode && note.mode !== 'text' ? `<span class="font-mono-tech text-[9px] uppercase text-[#FF4514]">${escapeHtml(note.mode)}</span>` : '';
+        const previewImg = note.imageData ? `<img src="${note.imageData}" alt="Attachment" class="w-full h-16 object-cover rounded-xl mt-2" />` : '';
+
+        return `
+          <article class="bento-card bento-card-interactive note-tile p-3.5 cursor-pointer" data-note-card="${note.id}">
+            <div>
+              <div class="flex items-start justify-between gap-1.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full flex-shrink-0 ${note.pinned ? 'bg-[#FF4514]' : 'bg-[#D2D2CD]'}"></span>
+                  <h3 class="text-[13px] font-semibold tracking-tight truncate">${escapeHtml(note.title || 'Untitled')}</h3>
+                </div>
+                <button type="button" data-pin-note="${note.id}" class="p-0.5 rounded-full hover:bg-black/5 cursor-pointer flex-shrink-0 ${note.pinned ? 'text-[#FF4514]' : 'text-[#B5B5B0]'}" aria-label="Toggle pin">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="${note.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
+                </button>
+              </div>
+              ${previewImg}
+              <p class="text-[11.5px] text-[#787873] mt-1.5 ${state.settings.compactCards ? 'line-clamp-2' : 'line-clamp-3'} leading-relaxed">${escapeHtml(note.body || (note.mode === 'list' ? `${(note.list || []).length} items` : 'Empty note'))}</p>
+            </div>
+
+            <div class="flex items-center justify-between mt-3 pt-2 border-t border-black/5 text-[10px] text-[#787873]">
+              <div class="flex items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#111111] font-medium">${escapeHtml(note.folder)}</span>
+                ${modeTag}
+              </div>
+              <span class="font-mono-tech">${state.settings.showWordCount && note.mode === 'text' ? `${words}w` : escapeHtml(note.updatedAt)}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderFolders() {
+      const grid = document.getElementById('foldersGrid');
+      grid.innerHTML = state.folders.map((folder, idx) => {
+        const count = state.notes.filter(n => n.folder === folder).length;
+        const isHero = idx === 0;
+        return `
+          <button type="button" data-open-folder="${escapeHtml(folder)}" class="${isHero ? 'dark-card bg-dot-matrix-dark' : 'bento-card bg-dot-matrix'} bento-card-interactive p-4 text-left flex flex-col justify-between min-h-[126px] cursor-pointer">
+            <div class="flex items-center justify-between">
+              <span class="w-9 h-9 rounded-full ${isHero ? 'bg-[#FF4514] text-white' : 'bg-[#F4F4F1] text-[#111111]'} flex items-center justify-center">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+              </span>
+              <span class="font-mono-tech text-xs ${isHero ? 'text-white/50' : 'text-[#787873]'}">${count}</span>
+            </div>
+            <div class="mt-4">
+              <p class="text-[15px] font-semibold tracking-tight">${escapeHtml(folder)}</p>
+              <p class="text-[11px] ${isHero ? 'text-white/60' : 'text-[#787873]'}">${count === 1 ? '1 note' : `${count} notes`}</p>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      const bytes = new Blob([JSON.stringify(state.notes)]).size;
+      const kb = Math.max(1, Math.round(bytes / 1024));
+      const pct = Math.min(95, Math.max(8, Math.round((bytes / 50000) * 100)));
+      document.getElementById('vaultUsedPct').textContent = pct;
+      document.getElementById('vaultKbText').textContent = `${kb} KB`;
+      document.getElementById('vaultBarFill').style.width = `${pct}%`;
+    }
+
+    function applyTheme() {
+      const isDark = state.settings.darkMode !== false;
+      document.body.classList.toggle('dark-mode', isDark);
+      document.getElementById('appShell').classList.toggle('dark-mode', isDark);
+      document.getElementById('iconSun').classList.toggle('hidden', !isDark);
+      document.getElementById('iconMoon').classList.toggle('hidden', isDark);
+    }
+
+    function renderSettings() {
+      const dm = document.getElementById('settingDarkMode');
+      const isDark = state.settings.darkMode !== false;
+      dm.classList.toggle('active', isDark);
+      dm.setAttribute('aria-checked', String(isDark));
+
+      const wc = document.getElementById('settingWordCount');
+      wc.classList.toggle('active', state.settings.showWordCount);
+      wc.setAttribute('aria-checked', String(state.settings.showWordCount));
+
+      const cp = document.getElementById('settingCompact');
+      cp.classList.toggle('active', state.settings.compactCards);
+      cp.setAttribute('aria-checked', String(state.settings.compactCards));
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['home', 'folders', 'settings'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.getElementById('mainScroll').scrollTop = 0;
+      renderAll();
+    }
+
+    function renderAll() {
+      applyTheme();
+      if (state.activeTab === 'home') renderHome();
+      if (state.activeTab === 'folders') renderFolders();
+      if (state.activeTab === 'settings') renderSettings();
+    }
+
+    // --- Editor ---
+    function openEditor(noteId = null, mode = 'text') {
+      setSpeedDial(false);
+      editingNoteId = noteId;
+      const existing = noteId ? state.notes.find(n => n.id === noteId) : null;
+      draftNote = existing
+        ? JSON.parse(JSON.stringify(existing))
+        : {
+            id: 'n_' + Date.now(),
+            title: '',
+            body: '',
+            folder: state.activeFolder !== 'All' ? state.activeFolder : state.folders[0],
+            mode: mode,
+            list: mode === 'list' ? [{ id: 'i_' + Date.now(), text: '', done: false }] : [],
+            imageData: null,
+            pinned: false,
+            updatedAt: 'Just now'
+          };
+
+      const activeMode = draftNote.mode || 'text';
+      document.getElementById('editorModeBadge').textContent = activeMode.toUpperCase();
+
+      const folderSelect = document.getElementById('editorFolderSelect');
+      folderSelect.innerHTML = state.folders.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+      folderSelect.value = draftNote.folder;
+
+      document.getElementById('editorTitleInput').value = draftNote.title;
+      document.getElementById('editorBodyInput').value = draftNote.body;
+      document.getElementById('editorDeleteBtn').classList.toggle('hidden', !existing);
+
+      // Show relevant mode panel
+      document.getElementById('panelImage').classList.toggle('hidden', activeMode !== 'image');
+      document.getElementById('panelDrawing').classList.toggle('hidden', activeMode !== 'drawing');
+      document.getElementById('panelAudio').classList.toggle('hidden', activeMode !== 'audio');
+      document.getElementById('panelList').classList.toggle('hidden', activeMode !== 'list');
+      document.getElementById('editorBodyInput').classList.toggle('hidden', activeMode === 'list');
+
+      const imgPrev = document.getElementById('editorImagePreview');
+      if (draftNote.imageData) {
+        imgPrev.src = draftNote.imageData;
+        imgPrev.classList.remove('hidden');
+      } else {
+        imgPrev.classList.add('hidden');
+      }
+
+      if (activeMode === 'list') renderEditorList();
+      if (activeMode === 'drawing') clearDrawingCanvas();
+
+      updateEditorPinUI();
+      document.getElementById('editorModal').classList.add('open');
+      setTimeout(() => document.getElementById('editorTitleInput').focus(), 200);
+    }
+
+    function closeEditor() {
+      clearInterval(audioInterval);
+      audioInterval = null;
+      audioSeconds = 0;
+      document.getElementById('audioStatusText').textContent = 'Tap to record voice note';
+      document.getElementById('audioTimerText').textContent = '00:00';
+      document.getElementById('editorModal').classList.remove('open');
+      editingNoteId = null;
+      draftNote = null;
+    }
+
+    function updateEditorPinUI() {
+      const btn = document.getElementById('editorPinBtn');
+      btn.classList.toggle('text-[#FF4514]', draftNote.pinned);
+      btn.classList.toggle('bg-[#FF4514]/10', draftNote.pinned);
+    }
+
+    function renderEditorList() {
+      const wrap = document.getElementById('editorChecklistItems');
+      if (!draftNote.list || !draftNote.list.length) {
+        wrap.innerHTML = `<p class="text-xs text-[#787873]">No items yet.</p>`;
+        return;
+      }
+      wrap.innerHTML = draftNote.list.map(item => `
+        <div class="flex items-center gap-2">
+          <button type="button" data-ed-toggle="${item.id}" class="w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 cursor-pointer ${
+            item.done ? 'bg-[#FF4514] border-[#FF4514] text-white' : 'border-black/20'
+          }">
+            ${item.done ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+          </button>
+          <input type="text" data-ed-text="${item.id}" value="${escapeHtml(item.text)}" placeholder="List item..." class="flex-1 text-sm bg-transparent focus:outline-none ${item.done ? 'line-through text-[#A1A19C]' : ''}" />
+          <button type="button" data-ed-remove="${item.id}" class="text-xs text-[#A1A19C] hover:text-red-500 px-1 cursor-pointer">✕</button>
+        </div>
+      `).join('');
+    }
+
+    function saveEditorNote() {
+      draftNote.title = document.getElementById('editorTitleInput').value.trim() || 'Untitled Note';
+      draftNote.body = document.getElementById('editorBodyInput').value.trim();
+      draftNote.folder = document.getElementById('editorFolderSelect').value;
+      draftNote.updatedAt = 'Just now';
+
+      if (draftNote.mode === 'list') {
+        draftNote.list = (draftNote.list || []).filter(i => i.text.trim() !== '');
+      }
+
+      if (editingNoteId) {
+        const idx = state.notes.findIndex(n => n.id === editingNoteId);
+        if (idx !== -1) state.notes[idx] = draftNote;
+        showToast('Note updated');
+      } else {
+        state.notes.unshift(draftNote);
+        showToast('Note created');
+      }
+
+      saveState();
+      closeEditor();
+      renderAll();
+    }
+
+    // --- Drawing Canvas ---
+    const canvas = document.getElementById('drawingCanvas');
+    const ctx = canvas.getContext('2d');
+    let isDrawing = false;
+
+    function clearDrawingCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function getCanvasPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      isDrawing = true;
+      const pos = getCanvasPos(e);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!isDrawing) return;
+      const pos = getCanvasPos(e);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    });
+    window.addEventListener('pointerup', () => { isDrawing = false; });
+    document.getElementById('clearCanvasBtn').addEventListener('click', clearDrawingCanvas);
+
+    // --- Prompt Modal ---
+    function openPromptModal({ title, desc, showInput = false, confirmText = 'Confirm', onConfirm }) {
+      document.getElementById('promptTitle').textContent = title;
+      document.getElementById('promptDesc').textContent = desc;
+      document.getElementById('promptConfirmBtn').textContent = confirmText;
+      const input = document.getElementById('promptInput');
+      input.classList.toggle('hidden', !showInput);
+      input.value = '';
+      promptCallback = onConfirm;
+      document.getElementById('promptModal').classList.add('open');
+      if (showInput) setTimeout(() => input.focus(), 200);
+    }
+
+    function closePromptModal() {
+      document.getElementById('promptModal').classList.remove('open');
+      promptCallback = null;
+    }
+
+    // --- Event Wiring ---
+    document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setSpeedDial(false);
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    document.getElementById('fabMainBtn').addEventListener('click', () => setSpeedDial(!speedDialOpen));
+    document.getElementById('speedDialBackdrop').addEventListener('click', () => setSpeedDial(false));
+
+    document.getElementById('speedDialMenu').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-create-mode]');
+      if (!btn) return;
+      openEditor(null, btn.dataset.createMode);
+    });
+
+    document.getElementById('toggleSearchBtn').addEventListener('click', () => {
+      const wrap = document.getElementById('searchBarWrap');
+      wrap.classList.toggle('hidden');
+      if (!wrap.classList.contains('hidden')) {
+        document.getElementById('searchInput').focus();
+      } else {
+        searchQuery = '';
+        document.getElementById('searchInput').value = '';
+        renderHome();
+      }
+    });
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      document.getElementById('clearSearchBtn').classList.toggle('hidden', !searchQuery);
+      renderHome();
+    });
+
+    document.getElementById('clearSearchBtn').addEventListener('click', () => {
+      searchQuery = '';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+      renderHome();
+    });
+
+    document.getElementById('pinnedOnlyToggle').addEventListener('click', () => {
+      state.settings.pinnedOnly = !state.settings.pinnedOnly;
+      saveState();
+      renderHome();
+    });
+
+    document.getElementById('heroFilterBtn').addEventListener('click', () => {
+      const all = ['All', ...state.folders];
+      state.activeFolder = all[(all.indexOf(state.activeFolder) + 1) % all.length];
+      renderHome();
+    });
+
+    document.getElementById('folderFilterPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-folder-pill]');
+      if (!btn) return;
+      state.activeFolder = btn.dataset.folderPill;
+      renderHome();
+    });
+
+    document.getElementById('notesList').addEventListener('click', (e) => {
+      const pinBtn = e.target.closest('[data-pin-note]');
+      if (pinBtn) {
+        e.stopPropagation();
+        const note = state.notes.find(n => n.id === pinBtn.dataset.pinNote);
+        if (note) {
+          note.pinned = !note.pinned;
+          saveState();
+          renderHome();
+          showToast(note.pinned ? 'Pinned note' : 'Unpinned');
+        }
+        return;
+      }
+      const card = e.target.closest('[data-note-card]');
+      if (card) openEditor(card.dataset.noteCard);
+    });
+
+    document.getElementById('foldersGrid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-open-folder]');
+      if (!card) return;
+      state.activeFolder = card.dataset.openFolder;
+      switchTab('home');
+    });
+
+    document.getElementById('newFolderBtn').addEventListener('click', () => {
+      openPromptModal({
+        title: 'New Folder',
+        desc: 'Organize notes into a custom category.',
+        showInput: true,
+        confirmText: 'Create',
+        onConfirm: (val) => {
+          const name = (val || '').trim();
+          if (name && !state.folders.includes(name)) {
+            state.folders.push(name);
+            saveState();
+            renderFolders();
+            showToast(`Folder "${name}" added`);
+          }
+        }
+      });
+    });
+
+    document.getElementById('editorCloseBtn').addEventListener('click', closeEditor);
+    document.getElementById('editorSaveBtn').addEventListener('click', saveEditorNote);
+    document.getElementById('editorPinBtn').addEventListener('click', () => {
+      draftNote.pinned = !draftNote.pinned;
+      updateEditorPinUI();
+    });
+
+    document.getElementById('imageFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        draftNote.imageData = reader.result;
+        const imgPrev = document.getElementById('editorImagePreview');
+        imgPrev.src = reader.result;
+        imgPrev.classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('audioRecBtn').addEventListener('click', () => {
+      if (audioInterval) {
+        clearInterval(audioInterval);
+        audioInterval = null;
+        document.getElementById('audioStatusText').textContent = 'Voice clip recorded';
+      } else {
+        audioSeconds = 0;
+        document.getElementById('audioStatusText').textContent = 'Recording... tap to stop';
+        audioInterval = setInterval(() => {
+          audioSeconds += 1;
+          const m = String(Math.floor(audioSeconds / 60)).padStart(2, '0');
+          const s = String(audioSeconds % 60).padStart(2, '0');
+          document.getElementById('audioTimerText').textContent = `${m}:${s}`;
+        }, 1000);
+      }
+    });
+
+    document.getElementById('addChecklistItemBtn').addEventListener('click', () => {
+      const inp = document.getElementById('newChecklistItemInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      draftNote.list.push({ id: 'i_' + Date.now(), text: txt, done: false });
+      inp.value = '';
+      renderEditorList();
+    });
+
+    document.getElementById('editorChecklistItems').addEventListener('click', (e) => {
+      const tgl = e.target.closest('[data-ed-toggle]');
+      if (tgl) {
+        const it = draftNote.list.find(c => c.id === tgl.dataset.edToggle);
+        if (it) it.done = !it.done;
+        renderEditorList();
+        return;
+      }
+      const rem = e.target.closest('[data-ed-remove]');
+      if (rem) {
+        draftNote.list = draftNote.list.filter(c => c.id !== rem.dataset.edRemove);
+        renderEditorList();
+      }
+    });
+
+    document.getElementById('editorChecklistItems').addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-ed-text]');
+      if (!inp) return;
+      const it = draftNote.list.find(c => c.id === inp.dataset.edText);
+      if (it) it.text = inp.value;
+    });
+
+    document.getElementById('editorDeleteBtn').addEventListener('click', () => {
+      const targetId = editingNoteId;
+      openPromptModal({
+        title: 'Delete Note',
+        desc: 'This note will be permanently removed.',
+        showInput: false,
+        confirmText: 'Delete',
+        onConfirm: () => {
+          state.notes = state.notes.filter(n => n.id !== targetId);
+          saveState();
+          closeEditor();
+          renderAll();
+          showToast('Note deleted');
+        }
+      });
+    });
+
+    function toggleDarkMode() {
+      state.settings.darkMode = !(state.settings.darkMode !== false);
+      saveState();
+      applyTheme();
+      renderAll();
+    }
+
+    document.getElementById('themeToggleBtn').addEventListener('click', toggleDarkMode);
+    document.getElementById('settingDarkMode').addEventListener('click', toggleDarkMode);
+
+    document.getElementById('settingWordCount').addEventListener('click', () => {
+      state.settings.showWordCount = !state.settings.showWordCount;
+      saveState();
+      renderSettings();
+    });
+    document.getElementById('settingCompact').addEventListener('click', () => {
+      state.settings.compactCards = !state.settings.compactCards;
+      saveState();
+      renderSettings();
+    });
+
+    document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state.notes, null, 2));
+      const a = document.createElement('a');
+      a.setAttribute('href', dataStr);
+      a.setAttribute('download', 'my-notes-backup.json');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Exported JSON backup');
+    });
+
+    document.getElementById('resetDemoBtn').addEventListener('click', () => {
+      openPromptModal({
+        title: 'Reset Notes',
+        desc: 'Restore default sample notes and folders?',
+        showInput: false,
+        confirmText: 'Reset',
+        onConfirm: () => {
+          state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+          saveState();
+          switchTab('home');
+          showToast('Sample notes restored');
+        }
+      });
+    });
+
+    document.getElementById('promptCancelBtn').addEventListener('click', closePromptModal);
+    document.getElementById('promptConfirmBtn').addEventListener('click', () => {
+      const val = document.getElementById('promptInput').value;
+      if (promptCallback) promptCallback(val);
+      closePromptModal();
+    });
+
+    (function initMeta() {
+      const now = new Date();
+      const hrs = now.getHours();
+      const mins = String(now.getMinutes()).padStart(2, '0');
+      document.getElementById('liveClock').textContent = `${hrs % 12 || 12}:${mins}`;
+      const greet = hrs < 12 ? 'Good morning' : hrs < 17 ? 'Good afternoon' : 'Good evening';
+      document.getElementById('greetingText').textContent = greet;
+    })();
+
+    renderAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1696 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>My Notes — Mobile Bento UI</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --bg-app: #f4f4f7;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f9f9fb;
+      --bg-elevated: #eceef2;
+      --border-subtle: rgba(0, 0, 0, 0.07);
+      --text-primary: #111114;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
+      --footer-bg: rgba(255, 255, 255, 0.88);
+      --footer-border: rgba(0, 0, 0, 0.08);
+    }
+
+    html.dark {
+      --bg-app: #09090b;
+      --bg-card: #16161a;
+      --bg-card-hover: #1d1d22;
+      --bg-elevated: #222228;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --footer-bg: rgba(24, 24, 29, 0.86);
+      --footer-border: rgba(255, 255, 255, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #050507;
+      color: var(--text-primary);
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    html:not(.dark) body {
+      background-color: #e4e4ea;
+    }
+
+    .mobile-shell {
+      width: 100%;
+      max-width: 430px;
+      min-height: 100vh;
+      background-color: var(--bg-app);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      transition: background-color 0.25s ease;
+    }
+
+    @media (min-width: 500px) {
+      body {
+        padding: 16px 0;
+      }
+      .mobile-shell {
+        min-height: calc(100vh - 32px);
+        max-height: calc(100vh - 32px);
+        border-radius: 36px;
+        border: 1px solid var(--border-subtle);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+      }
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding-bottom: 136px;
+      scrollbar-width: none;
+    }
+    .scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    .bento-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 22px;
+      transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .bento-card:active {
+      transform: scale(0.98);
+    }
+
+    .hero-bento {
+      background: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 52%, #7c3aed 100%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 24px;
+      box-shadow: 0 12px 30px rgba(124, 58, 237, 0.28);
+    }
+
+    .no-scrollbar {
+      scrollbar-width: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Floating Footer & FAB */
+    .floating-footer-wrap {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      z-index: 30;
+      pointer-events: none;
+      display: flex;
+      justify-content: center;
+    }
+
+    .floating-footer {
+      pointer-events: auto;
+      width: 100%;
+      background: var(--footer-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--footer-border);
+      border-radius: 9999px;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    /* FAB elevated above bottom-right of footer */
+    .fab-container {
+      position: absolute;
+      bottom: 88px;
+      right: 18px;
+      z-index: 45;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .fab-btn {
+      pointer-events: auto;
+      width: 56px;
+      height: 56px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 26px rgba(124, 58, 237, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      transition: transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .fab-btn.open {
+      transform: rotate(45deg) scale(1.04);
+      background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+      box-shadow: 0 10px 26px rgba(244, 63, 94, 0.42);
+    }
+
+    .fab-menu {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .fab-menu.open {
+      pointer-events: auto;
+    }
+
+    .fab-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-radius: 9999px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+      opacity: 0;
+      transform: translateY(16px) scale(0.86);
+      transition: opacity 0.24s ease, transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+      cursor: pointer;
+    }
+
+    .fab-menu.open .fab-pill {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .fab-menu.open .fab-pill:nth-child(5) { transition-delay: 0.02s; }
+    .fab-menu.open .fab-pill:nth-child(4) { transition-delay: 0.05s; }
+    .fab-menu.open .fab-pill:nth-child(3) { transition-delay: 0.08s; }
+    .fab-menu.open .fab-pill:nth-child(2) { transition-delay: 0.11s; }
+    .fab-menu.open .fab-pill:nth-child(1) { transition-delay: 0.14s; }
+
+    .fab-pill:hover {
+      background-color: var(--bg-card-hover);
+    }
+
+    /* Search bar expand */
+    .search-expand {
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-height 0.28s ease, opacity 0.22s ease, margin 0.28s ease;
+    }
+    .search-expand.open {
+      max-height: 60px;
+      opacity: 1;
+      margin-top: 12px;
+    }
+
+    /* Audio waveform animation */
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.3); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-bar {
+      width: 4px;
+      border-radius: 999px;
+      background: #8b5cf6;
+      transform-origin: center;
+      transition: height 0.2s ease;
+    }
+    .recording .wave-bar {
+      animation: wavePulse 0.8s ease-in-out infinite;
+    }
+    .recording .wave-bar:nth-child(2n) { animation-delay: 0.15s; background: #ec4899; }
+    .recording .wave-bar:nth-child(3n) { animation-delay: 0.3s; background: #38bdf8; }
+    .recording .wave-bar:nth-child(4n) { animation-delay: 0.45s; }
+
+    /* Modal sheet */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      z-index: 60;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-height: 92%;
+      background-color: var(--bg-app);
+      border-top: 1px solid var(--border-subtle);
+      border-radius: 28px 28px 0 0;
+      display: flex;
+      flex-direction: column;
+      transform: translateY(100%);
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow: hidden;
+    }
+    .modal-backdrop.open .modal-sheet {
+      transform: translateY(0);
+    }
+
+    .line-clamp-1 {
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .line-clamp-3 {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div class="mobile-shell" id="appShell">
+    <!-- Top Header -->
+    <header class="px-4 pt-5 pb-3 shrink-0 z-20" style="background: var(--bg-app);">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-2xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
+            <i data-lucide="notebook-pen" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold tracking-tight leading-tight" style="color: var(--text-primary);">My Notes</h1>
+            <p class="text-[11px] font-medium" style="color: var(--text-muted);" id="headerSubtitle">All notes synced</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="searchToggleBtn" type="button" aria-label="Toggle search"
+            class="w-9 h-9 rounded-full flex items-center justify-center border transition-colors"
+            style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary);">
+            <i data-lucide="search" class="w-4 h-4"></i>
+          </button>
+          <button id="themeToggleBtn" type="button" aria-label="Toggle Dark or Light mode"
+            class="w-9 h-9 rounded-full flex items-center justify-center border transition-colors"
+            style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary);">
+            <i id="themeIcon" data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable Search Bar -->
+      <div id="searchExpand" class="search-expand">
+        <div class="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border"
+          style="background: var(--bg-card); border-color: var(--border-subtle);">
+          <i data-lucide="search" class="w-4 h-4 shrink-0" style="color: var(--text-muted);"></i>
+          <input id="searchInput" type="text" placeholder="Search titles, text, folders..."
+            class="w-full bg-transparent text-sm outline-none" style="color: var(--text-primary);" />
+          <button id="clearSearchBtn" type="button" class="hidden text-xs px-1.5 py-0.5 rounded-full"
+            style="background: var(--bg-elevated); color: var(--text-secondary);">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="scroll-area px-4" id="mainScroll">
+      <!-- TAB 1: NOTES VIEW -->
+      <section id="view-notes" class="space-y-4">
+        <!-- Overview Bento Section -->
+        <div class="space-y-3">
+          <!-- Hero Summary Card -->
+          <div class="hero-bento p-4 text-white">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-violet-200/90">Overview</span>
+                <div class="flex items-baseline gap-2 mt-1">
+                  <span id="totalNotesCount" class="text-3xl font-extrabold tracking-tight">0</span>
+                  <span class="text-xs font-medium text-violet-100/80">Total Notes</span>
+                </div>
+              </div>
+              <!-- Quick Folder Selector -->
+              <div class="relative">
+                <select id="quickFolderSelect" aria-label="Quick folder selector"
+                  class="appearance-none bg-white/15 hover:bg-white/25 text-white text-xs font-semibold pl-3 pr-7 py-1.5 rounded-full border border-white/20 outline-none cursor-pointer transition-colors">
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-white/80 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+            <!-- Mini activity bar inspired by bento widgets -->
+            <div class="mt-3.5 pt-3 border-t border-white/15 flex items-center justify-between text-[11px] text-violet-100/90">
+              <span id="overviewModeSummary">Showing all categories</span>
+              <span class="inline-flex items-center gap-1 font-semibold text-lime-300">
+                <span class="w-1.5 h-1.5 rounded-full bg-lime-300"></span> Ready
+              </span>
+            </div>
+          </div>
+
+          <!-- Two-Column Row: Pinned Counter & Pinned Only Toggle -->
+          <div class="grid grid-cols-2 gap-3">
+            <!-- Pinned Notes Counter Card -->
+            <div class="bento-card p-3.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">Pinned</span>
+                <span class="w-6 h-6 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
+                  <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                </span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-1.5">
+                <span id="pinnedNotesCount" class="text-2xl font-bold" style="color: var(--text-primary);">0</span>
+                <span class="text-xs" style="color: var(--text-muted);">notes</span>
+              </div>
+            </div>
+
+            <!-- Pinned Only Toggle Switch Card -->
+            <div class="bento-card p-3.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">Filter</span>
+                <span class="text-[11px] font-semibold" id="pinnedOnlyBadge" style="color: var(--text-muted);">Off</span>
+              </div>
+              <div class="mt-2 flex items-center justify-between">
+                <span class="text-xs font-semibold" style="color: var(--text-primary);">Pinned Only</span>
+                <button id="pinnedOnlyToggle" type="button" role="switch" aria-checked="false"
+                  class="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center bg-zinc-700/60">
+                  <span id="pinnedOnlyKnob" class="w-5 h-5 rounded-full bg-white shadow transform transition-transform duration-200 translate-x-0"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Horizontal Scrollable Folder Filter Bar -->
+        <div id="folderFilterBar" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"></div>
+
+        <!-- 2-Column Modular Notes Grid -->
+        <div id="notesGrid" class="grid grid-cols-2 gap-3"></div>
+
+        <!-- Empty State -->
+        <div id="notesEmptyState" class="hidden bento-card p-8 text-center">
+          <div class="w-12 h-12 rounded-2xl mx-auto mb-3 bg-violet-500/15 text-violet-400 flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-semibold" style="color: var(--text-primary);">No matching notes</p>
+          <p class="text-xs mt-1" style="color: var(--text-muted);">Try another filter or tap + to create one.</p>
+        </div>
+      </section>
+
+      <!-- TAB 2: FOLDERS VIEW -->
+      <section id="view-folders" class="hidden space-y-4">
+        <div class="bento-card p-4 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold" style="color: var(--text-primary);">Folders</h2>
+            <p class="text-xs" style="color: var(--text-muted);">Tap a folder to filter your notes</p>
+          </div>
+          <button id="openNewFolderBtn" type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors">
+            <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i> New Folder
+          </button>
+        </div>
+
+        <!-- Inline New Folder Creator (hidden by default) -->
+        <div id="newFolderBox" class="hidden bento-card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Create Folder</span>
+            <button id="cancelNewFolderBtn" type="button" class="text-xs" style="color: var(--text-muted);">Cancel</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="newFolderInput" type="text" maxlength="20" placeholder="Folder name (e.g. Travel)"
+              class="flex-1 px-3.5 py-2 rounded-xl text-sm border outline-none"
+              style="background: var(--bg-elevated); border-color: var(--border-subtle); color: var(--text-primary);" />
+            <button id="createFolderBtn" type="button"
+              class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition-colors">
+              Add
+            </button>
+          </div>
+        </div>
+
+        <div id="foldersGrid" class="grid grid-cols-2 gap-3"></div>
+      </section>
+
+      <!-- TAB 3: SETTINGS VIEW -->
+      <section id="view-settings" class="hidden space-y-3">
+        <div class="bento-card p-4">
+          <h2 class="text-base font-bold" style="color: var(--text-primary);">Settings</h2>
+          <p class="text-xs" style="color: var(--text-muted);">Customize appearance &amp; card density</p>
+        </div>
+
+        <!-- Toggle: Dark Mode -->
+        <div class="bento-card p-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-400 flex items-center justify-center">
+              <i data-lucide="moon" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-sm font-semibold" style="color: var(--text-primary);">Dark Mode</p>
+              <p class="text-xs" style="color: var(--text-muted);">Matte obsidian bento theme</p>
+            </div>
+          </div>
+          <button id="settingDarkToggle" type="button" role="switch" aria-checked="true"
+            class="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center bg-violet-600">
+            <span class="w-5 h-5 rounded-full bg-white shadow transform transition-transform duration-200 translate-x-5"></span>
+          </button>
+        </div>
+
+        <!-- Toggle: Show Word Count -->
+        <div class="bento-card p-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+              <i data-lucide="hash" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-sm font-semibold" style="color: var(--text-primary);">Show Word Count</p>
+              <p class="text-xs" style="color: var(--text-muted);">Display word count on note cards</p>
+            </div>
+          </div>
+          <button id="settingWordCountToggle" type="button" role="switch" aria-checked="true"
+            class="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center bg-violet-600">
+            <span class="w-5 h-5 rounded-full bg-white shadow transform transition-transform duration-200 translate-x-5"></span>
+          </button>
+        </div>
+
+        <!-- Toggle: Compact Card Previews -->
+        <div class="bento-card p-4 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-sm font-semibold" style="color: var(--text-primary);">Compact Previews</p>
+              <p class="text-xs" style="color: var(--text-muted);">Single-line text preview on cards</p>
+            </div>
+          </div>
+          <button id="settingCompactToggle" type="button" role="switch" aria-checked="false"
+            class="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center bg-zinc-700/60">
+            <span class="w-5 h-5 rounded-full bg-white shadow transform transition-transform duration-200 translate-x-0"></span>
+          </button>
+        </div>
+
+        <!-- Data Actions -->
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <button id="exportJsonBtn" type="button"
+            class="bento-card p-4 flex flex-col items-start gap-2 text-left hover:border-emerald-500/40">
+            <div class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+              <i data-lucide="download" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-sm font-semibold" style="color: var(--text-primary);">Export JSON</p>
+              <p class="text-[11px]" style="color: var(--text-muted);">Download all notes</p>
+            </div>
+          </button>
+
+          <button id="resetDataBtn" type="button"
+            class="bento-card p-4 flex flex-col items-start gap-2 text-left hover:border-rose-500/40">
+            <div class="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
+              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-sm font-semibold" style="color: var(--text-primary);">Reset Data</p>
+              <p class="text-[11px]" style="color: var(--text-muted);">Restore sample notes</p>
+            </div>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Backdrop when FAB menu is open -->
+    <div id="fabBackdrop" class="hidden absolute inset-0 bg-black/45 backdrop-blur-[2px] z-40 transition-opacity"></div>
+
+    <!-- Floating "+" Button & Animated Upward Menu (Elevated above bottom-right of footer) -->
+    <div class="fab-container">
+      <div id="fabMenu" class="fab-menu" aria-hidden="true">
+        <button type="button" data-create-mode="image" class="fab-pill">
+          <span>Image</span>
+          <span class="w-7 h-7 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center">
+            <i data-lucide="image" class="w-3.5 h-3.5"></i>
+          </span>
+        </button>
+        <button type="button" data-create-mode="drawing" class="fab-pill">
+          <span>Drawing</span>
+          <span class="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center">
+            <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
+          </span>
+        </button>
+        <button type="button" data-create-mode="audio" class="fab-pill">
+          <span>Audio</span>
+          <span class="w-7 h-7 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center">
+            <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+          </span>
+        </button>
+        <button type="button" data-create-mode="list" class="fab-pill">
+          <span>List</span>
+          <span class="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+            <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+          </span>
+        </button>
+        <button type="button" data-create-mode="text" class="fab-pill">
+          <span>Text</span>
+          <span class="w-7 h-7 rounded-full bg-violet-500/20 text-violet-400 flex items-center justify-center">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+          </span>
+        </button>
+      </div>
+
+      <button id="fabBtn" type="button" aria-label="Create new note" class="fab-btn">
+        <i data-lucide="plus" class="w-6 h-6"></i>
+      </button>
+    </div>
+
+    <!-- Floating Pill-Shaped Bottom Navigation Footer -->
+    <nav class="floating-footer-wrap" aria-label="Bottom Navigation">
+      <div class="floating-footer">
+        <button type="button" data-tab="notes" class="nav-tab flex-1 py-2.5 px-3 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all bg-violet-600 text-white shadow-sm">
+          <i data-lucide="sticky-note" class="w-4 h-4"></i>
+          <span>Notes</span>
+        </button>
+        <button type="button" data-tab="folders" class="nav-tab flex-1 py-2.5 px-3 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all" style="color: var(--text-secondary);">
+          <i data-lucide="folder" class="w-4 h-4"></i>
+          <span>Folders</span>
+        </button>
+        <button type="button" data-tab="settings" class="nav-tab flex-1 py-2.5 px-3 rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-all" style="color: var(--text-secondary);">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Settings</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Note Editor Modal Sheet -->
+    <div id="editorBackdrop" class="modal-backdrop">
+      <div class="modal-sheet">
+        <!-- Editor Top Bar -->
+        <div class="px-4 py-3.5 border-b flex items-center justify-between shrink-0" style="border-color: var(--border-subtle);">
+          <div class="flex items-center gap-2">
+            <span id="editorModeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-violet-500/20 text-violet-400">Text</span>
+            <select id="editorFolderSelect" aria-label="Assign folder"
+              class="text-xs font-semibold px-2.5 py-1 rounded-full border outline-none cursor-pointer"
+              style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary);">
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="editorPinBtn" type="button" aria-label="Pin or unpin note"
+              class="w-8 h-8 rounded-full flex items-center justify-center border transition-colors"
+              style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-secondary);">
+              <i data-lucide="pin" class="w-4 h-4"></i>
+            </button>
+            <button id="editorDeleteBtn" type="button" aria-label="Delete note"
+              class="w-8 h-8 rounded-full flex items-center justify-center border text-rose-400 hover:bg-rose-500/15 transition-colors"
+              style="background: var(--bg-card); border-color: var(--border-subtle);">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+            <button id="editorCloseBtn" type="button" aria-label="Close editor"
+              class="w-8 h-8 rounded-full flex items-center justify-center border transition-colors"
+              style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-secondary);">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Editor Body -->
+        <div class="p-4 overflow-y-auto flex-1 space-y-4">
+          <input id="editorTitleInput" type="text" placeholder="Note title..."
+            class="w-full bg-transparent text-xl font-bold outline-none" style="color: var(--text-primary);" />
+
+          <!-- Mode 1: Text -->
+          <div id="modePanelText" class="hidden space-y-2">
+            <textarea id="editorBodyInput" rows="8" placeholder="Start writing your thoughts..."
+              class="w-full bg-transparent text-sm leading-relaxed outline-none resize-none"
+              style="color: var(--text-secondary);"></textarea>
+            <div class="flex justify-end">
+              <span id="editorLiveWordCount" class="text-[11px] font-medium px-2.5 py-1 rounded-full"
+                style="background: var(--bg-card); color: var(--text-muted);">0 words</span>
+            </div>
+          </div>
+
+          <!-- Mode 2: List -->
+          <div id="modePanelList" class="hidden space-y-3">
+            <div class="flex gap-2">
+              <input id="newListItemInput" type="text" placeholder="Add a checklist item..."
+                class="flex-1 px-3.5 py-2.5 rounded-xl text-sm border outline-none"
+                style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary);" />
+              <button id="addListItemBtn" type="button"
+                class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition-colors">
+                Add
+              </button>
+            </div>
+            <div id="listItemsContainer" class="space-y-2"></div>
+          </div>
+
+          <!-- Mode 3: Image -->
+          <div id="modePanelImage" class="hidden space-y-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-sky-500/20 text-sky-400 text-xs font-semibold cursor-pointer hover:bg-sky-500/30 transition-colors">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Attach Image</span>
+                <input id="imageFileInput" type="file" accept="image/*" class="hidden" />
+              </label>
+              <button id="sampleImageBtn" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold border transition-colors"
+                style="background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-secondary);">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Use Sample Visual
+              </button>
+            </div>
+            <div id="imagePreviewBox" class="hidden rounded-2xl overflow-hidden border" style="border-color: var(--border-subtle);">
+              <img id="imagePreviewEl" src="" alt="Note attachment preview" class="w-full max-h-52 object-cover" />
+            </div>
+            <textarea id="editorImageCaption" rows="3" placeholder="Add a caption or notes about this image..."
+              class="w-full bg-transparent text-sm leading-relaxed outline-none resize-none"
+              style="color: var(--text-secondary);"></textarea>
+          </div>
+
+          <!-- Mode 4: Drawing -->
+          <div id="modePanelDrawing" class="hidden space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <button type="button" data-pen-color="#f4f4f5" class="pen-swatch w-6 h-6 rounded-full bg-zinc-100 border-2 border-violet-500"></button>
+                <button type="button" data-pen-color="#8b5cf6" class="pen-swatch w-6 h-6 rounded-full bg-violet-500 border-2 border-transparent"></button>
+                <button type="button" data-pen-color="#4ade80" class="pen-swatch w-6 h-6 rounded-full bg-green-400 border-2 border-transparent"></button>
+                <button type="button" data-pen-color="#f43f5e" class="pen-swatch w-6 h-6 rounded-full bg-rose-500 border-2 border-transparent"></button>
+                <button type="button" data-pen-color="#38bdf8" class="pen-swatch w-6 h-6 rounded-full bg-sky-400 border-2 border-transparent"></button>
+              </div>
+              <button id="clearCanvasBtn" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 transition-colors">
+                <i data-lucide="eraser" class="w-3.5 h-3.5"></i> Clear
+              </button>
+            </div>
+            <div class="rounded-2xl overflow-hidden border bg-zinc-950" style="border-color: var(--border-subtle);">
+              <canvas id="drawingCanvas" width="360" height="220" class="w-full h-52 touch-none cursor-crosshair block"></canvas>
+            </div>
+          </div>
+
+          <!-- Mode 5: Audio -->
+          <div id="modePanelAudio" class="hidden space-y-4">
+            <div id="audioRecorderCard" class="bento-card p-5 flex flex-col items-center justify-center gap-4">
+              <div id="audioWave" class="flex items-center justify-center gap-1.5 h-12">
+                <div class="wave-bar h-4"></div>
+                <div class="wave-bar h-7"></div>
+                <div class="wave-bar h-10"></div>
+                <div class="wave-bar h-6"></div>
+                <div class="wave-bar h-11"></div>
+                <div class="wave-bar h-8"></div>
+                <div class="wave-bar h-5"></div>
+                <div class="wave-bar h-9"></div>
+                <div class="wave-bar h-6"></div>
+                <div class="wave-bar h-4"></div>
+              </div>
+              <div id="audioTimerDisplay" class="text-2xl font-mono font-bold tracking-wider" style="color: var(--text-primary);">00:00</div>
+              <button id="audioRecordBtn" type="button"
+                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold transition-colors shadow-lg">
+                <i id="audioRecordIcon" data-lucide="mic" class="w-4 h-4"></i>
+                <span id="audioRecordLabel">Start Recording</span>
+              </button>
+            </div>
+            <textarea id="editorAudioTranscript" rows="3" placeholder="Optional voice note summary..."
+              class="w-full bg-transparent text-sm leading-relaxed outline-none resize-none"
+              style="color: var(--text-secondary);"></textarea>
+          </div>
+        </div>
+
+        <!-- Editor Footer Save -->
+        <div class="p-4 border-t shrink-0" style="border-color: var(--border-subtle);">
+          <button id="editorSaveBtn" type="button"
+            class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-bold shadow-lg transition-colors">
+            Save Note
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Reset / Export Modal -->
+    <div id="dialogBackdrop" class="modal-backdrop" style="align-items: center; padding: 20px;">
+      <div class="bento-card w-full max-w-sm p-5 space-y-4">
+        <h3 id="dialogTitle" class="text-base font-bold" style="color: var(--text-primary);">Confirm</h3>
+        <p id="dialogMessage" class="text-xs leading-relaxed" style="color: var(--text-secondary);"></p>
+        <div class="flex justify-end gap-2">
+          <button id="dialogCancelBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold"
+            style="background: var(--bg-elevated); color: var(--text-primary);">Cancel</button>
+          <button id="dialogConfirmBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-500 text-white">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="pointer-events-none fixed top-6 left-1/2 -translate-x-1/2 z-[80] opacity-0 transition-all duration-200 px-4 py-2 rounded-full text-xs font-semibold shadow-xl bg-zinc-900 text-white border border-white/10">
+      Saved
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'my_notes_bento_v1';
+
+      const FOLDER_COLORS = {
+        Work: { bg: 'bg-sky-500/15', text: 'text-sky-400', dot: 'bg-sky-400' },
+        Personal: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', dot: 'bg-emerald-400' },
+        Ideas: { bg: 'bg-amber-500/15', text: 'text-amber-400', dot: 'bg-amber-400' },
+        Journal: { bg: 'bg-violet-500/15', text: 'text-violet-400', dot: 'bg-violet-400' },
+      };
+
+      const DEFAULT_FOLDERS = ['Work', 'Personal', 'Ideas', 'Journal'];
+
+      function createSampleSvgDataUri() {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220" viewBox="0 0 400 220">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#4c1d95"/>
+              <stop offset="50%" stop-color="#7c3aed"/>
+              <stop offset="100%" stop-color="#0ea5e9"/>
+            </linearGradient>
+          </defs>
+          <rect width="400" height="220" fill="url(#g)"/>
+          <circle cx="310" cy="60" r="46" fill="rgba(255,255,255,0.16)"/>
+          <path d="M0 175 Q110 115 210 155 T400 130 L400 220 L0 220 Z" fill="rgba(9,9,11,0.45)"/>
+        </svg>`;
+        return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+      }
+
+      function getSampleState() {
+        return {
+          darkMode: true,
+          showWordCount: true,
+          compactCards: false,
+          activeTab: 'notes',
+          selectedFolder: 'All',
+          pinnedOnly: false,
+          searchQuery: '',
+          folders: [...DEFAULT_FOLDERS],
+          notes: [
+            {
+              id: 'n1',
+              mode: 'text',
+              title: 'Q4 Product Sprint',
+              body: 'Finalize bento dashboard cards, refine spring micro-interactions, and ship mobile dark mode polish before Friday.',
+              folder: 'Work',
+              pinned: true,
+              updatedAt: 'Today, 09:40',
+            },
+            {
+              id: 'n2',
+              mode: 'list',
+              title: 'Weekend Checklist',
+              body: '',
+              items: [
+                { id: 'i1', text: 'Morning workout', done: true },
+                { id: 'i2', text: 'College reading', done: false },
+                { id: 'i3', text: 'UI Project review', done: false },
+              ],
+              folder: 'Personal',
+              pinned: true,
+              updatedAt: 'Yesterday',
+            },
+            {
+              id: 'n3',
+              mode: 'image',
+              title: 'Gradient Concept',
+              body: 'Violet to sky atmospheric backdrop for the hero summary widget.',
+              imageData: createSampleSvgDataUri(),
+              folder: 'Ideas',
+              pinned: false,
+              updatedAt: 'Dec 12',
+            },
+            {
+              id: 'n4',
+              mode: 'audio',
+              title: 'Walk Voice Memo',
+              body: 'Captured quick thoughts on simplifying the floating bottom navigation pill.',
+              audioDuration: 34,
+              folder: 'Journal',
+              pinned: false,
+              updatedAt: 'Dec 11',
+            },
+            {
+              id: 'n5',
+              mode: 'text',
+              title: 'Book Highlights',
+              body: 'Great interfaces reduce cognitive load by grouping related actions into predictable spatial zones.',
+              folder: 'Ideas',
+              pinned: true,
+              updatedAt: 'Dec 10',
+            },
+            {
+              id: 'n6',
+              mode: 'text',
+              title: 'Client Sync Notes',
+              body: 'Confirmed deliverables, timeline milestones, and accessibility contrast targets for dark surfaces.',
+              folder: 'Work',
+              pinned: false,
+              updatedAt: 'Dec 09',
+            },
+          ],
+        };
+      }
+
+      let state = loadState();
+      let fabOpen = false;
+      let searchOpen = false;
+      let editorState = null; // { id, mode, folder, pinned, items, imageData, drawingData, audioDuration }
+      let audioInterval = null;
+      let isRecording = false;
+      let penColor = '#f4f4f5';
+      let isDrawing = false;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.notes) && Array.isArray(parsed.folders)) {
+              return parsed;
+            }
+          }
+        } catch (e) {}
+        return getSampleState();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function countWords(text) {
+        if (!text || !text.trim()) return 0;
+        return text.trim().split(/\s+/).length;
+      }
+
+      function formatDuration(sec) {
+        const m = String(Math.floor(sec / 60)).padStart(2, '0');
+        const s = String(sec % 60).padStart(2, '0');
+        return `${m}:${s}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('opacity-0');
+        el.classList.add('opacity-100');
+        clearTimeout(el._t);
+        el._t = setTimeout(() => {
+          el.classList.remove('opacity-100');
+          el.classList.add('opacity-0');
+        }, 2000);
+      }
+
+      function applyTheme() {
+        const html = document.documentElement;
+        const icon = document.getElementById('themeIcon');
+        if (state.darkMode) {
+          html.classList.add('dark');
+          icon.setAttribute('data-lucide', 'sun');
+          icon.className = 'w-4 h-4 text-amber-400';
+        } else {
+          html.classList.remove('dark');
+          icon.setAttribute('data-lucide', 'moon');
+          icon.className = 'w-4 h-4 text-violet-600';
+        }
+        syncToggleVisual('settingDarkToggle', state.darkMode);
+        lucide.createIcons();
+      }
+
+      function syncToggleVisual(btnId, active) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        const knob = btn.querySelector('span');
+        btn.setAttribute('aria-checked', String(active));
+        if (active) {
+          btn.classList.remove('bg-zinc-700/60');
+          btn.classList.add('bg-violet-600');
+          knob.classList.remove('translate-x-0');
+          knob.classList.add('translate-x-5');
+        } else {
+          btn.classList.remove('bg-violet-600');
+          btn.classList.add('bg-zinc-700/60');
+          knob.classList.remove('translate-x-5');
+          knob.classList.add('translate-x-0');
+        }
+      }
+
+      function getFolderBadge(folder) {
+        return FOLDER_COLORS[folder] || { bg: 'bg-pink-500/15', text: 'text-pink-400', dot: 'bg-pink-400' };
+      }
+
+      function getFilteredNotes() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.notes.filter((n) => {
+          if (state.selectedFolder !== 'All' && n.folder !== state.selectedFolder) return false;
+          if (state.pinnedOnly && !n.pinned) return false;
+          if (q) {
+            const listText = (n.items || []).map((i) => i.text).join(' ');
+            const hay = `${n.title} ${n.body || ''} ${n.folder} ${listText}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function render() {
+        applyTheme();
+        syncToggleVisual('settingWordCountToggle', state.showWordCount);
+        syncToggleVisual('settingCompactToggle', state.compactCards);
+
+        // Pinned Only toggle
+        const pinnedBtn = document.getElementById('pinnedOnlyToggle');
+        const pinnedKnob = document.getElementById('pinnedOnlyKnob');
+        const pinnedBadge = document.getElementById('pinnedOnlyBadge');
+        pinnedBtn.setAttribute('aria-checked', String(state.pinnedOnly));
+        if (state.pinnedOnly) {
+          pinnedBtn.classList.remove('bg-zinc-700/60');
+          pinnedBtn.classList.add('bg-emerald-500');
+          pinnedKnob.classList.remove('translate-x-0');
+          pinnedKnob.classList.add('translate-x-5');
+          pinnedBadge.textContent = 'Active';
+          pinnedBadge.className = 'text-[11px] font-semibold text-emerald-400';
+        } else {
+          pinnedBtn.classList.remove('bg-emerald-500');
+          pinnedBtn.classList.add('bg-zinc-700/60');
+          pinnedKnob.classList.remove('translate-x-5');
+          pinnedKnob.classList.add('translate-x-0');
+          pinnedBadge.textContent = 'Off';
+          pinnedBadge.className = 'text-[11px] font-semibold';
+          pinnedBadge.style.color = 'var(--text-muted)';
+        }
+
+        // Overview counts
+        document.getElementById('totalNotesCount').textContent = state.notes.length;
+        document.getElementById('pinnedNotesCount').textContent = state.notes.filter((n) => n.pinned).length;
+        document.getElementById('overviewModeSummary').textContent =
+          state.selectedFolder === 'All' ? 'Showing all folders' : `Filtered by ${state.selectedFolder}`;
+
+        // Quick folder select
+        const quickSelect = document.getElementById('quickFolderSelect');
+        const allOpts = ['All', ...state.folders];
+        quickSelect.innerHTML = allOpts
+          .map((f) => `<option value="${escapeHtml(f)}" class="bg-zinc-900 text-white" ${state.selectedFolder === f ? 'selected' : ''}>${escapeHtml(f)}</option>`)
+          .join('');
+
+        // Horizontal folder filter pills
+        const bar = document.getElementById('folderFilterBar');
+        bar.innerHTML = allOpts
+          .map((f) => {
+            const active = state.selectedFolder === f;
+            return `<button type="button" data-folder-pill="${escapeHtml(f)}"
+              class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                active
+                  ? 'bg-violet-600 text-white border-violet-500 shadow-sm'
+                  : 'border-transparent'
+              }"
+              style="${active ? '' : 'background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-secondary);'}">
+              ${escapeHtml(f)}
+            </button>`;
+          })
+          .join('');
+
+        // Notes Grid
+        const filtered = getFilteredNotes();
+        const grid = document.getElementById('notesGrid');
+        const empty = document.getElementById('notesEmptyState');
+        if (filtered.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+        } else {
+          empty.classList.add('hidden');
+          grid.innerHTML = filtered.map(renderNoteCard).join('');
+        }
+
+        // Folders Grid
+        const foldersGrid = document.getElementById('foldersGrid');
+        foldersGrid.innerHTML = state.folders
+          .map((folder) => {
+            const count = state.notes.filter((n) => n.folder === folder).length;
+            const badge = getFolderBadge(folder);
+            return `<button type="button" data-open-folder="${escapeHtml(folder)}"
+              class="bento-card p-4 text-left flex flex-col justify-between min-h-[112px]">
+              <div class="flex items-center justify-between w-full">
+                <div class="w-9 h-9 rounded-2xl ${badge.bg} ${badge.text} flex items-center justify-center">
+                  <i data-lucide="folder" class="w-4 h-4"></i>
+                </div>
+                <span class="text-xs font-bold px-2 py-0.5 rounded-full" style="background: var(--bg-elevated); color: var(--text-secondary);">${count}</span>
+              </div>
+              <div class="mt-3">
+                <p class="text-sm font-bold truncate" style="color: var(--text-primary);">${escapeHtml(folder)}</p>
+                <p class="text-[11px]" style="color: var(--text-muted);">${count === 1 ? '1 note' : `${count} notes`}</p>
+              </div>
+            </button>`;
+          })
+          .join('');
+
+        // Tab visibility & footer pill active state
+        ['notes', 'folders', 'settings'].forEach((tab) => {
+          const sec = document.getElementById(`view-${tab}`);
+          sec.classList.toggle('hidden', state.activeTab !== tab);
+        });
+
+        document.querySelectorAll('.nav-tab').forEach((btn) => {
+          const isAct = btn.dataset.tab === state.activeTab;
+          if (isAct) {
+            btn.classList.add('bg-violet-600', 'text-white', 'shadow-sm');
+            btn.style.color = '';
+          } else {
+            btn.classList.remove('bg-violet-600', 'text-white', 'shadow-sm');
+            btn.style.color = 'var(--text-secondary)';
+          }
+        });
+
+        lucide.createIcons();
+      }
+
+      function renderNoteCard(note) {
+        const badge = getFolderBadge(note.folder);
+        const clampClass = state.compactCards ? 'line-clamp-1' : 'line-clamp-3';
+        let previewHtml = '';
+
+        if (note.mode === 'list') {
+          const items = (note.items || []).slice(0, state.compactCards ? 1 : 3);
+          previewHtml = `<div class="space-y-1 mt-1.5">${items
+            .map(
+              (item) => `<div class="flex items-center gap-1.5 text-[11px] ${item.done ? 'line-through opacity-55' : ''}" style="color: var(--text-secondary);">
+                <span class="w-3 h-3 rounded-full border flex items-center justify-center shrink-0 ${item.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-zinc-500'}"></span>
+                <span class="truncate">${escapeHtml(item.text)}</span>
+              </div>`
+            )
+            .join('')}</div>`;
+        } else if (note.mode === 'image' && note.imageData) {
+          previewHtml = `<div class="mt-2 rounded-xl overflow-hidden h-16 bg-zinc-900">
+            <img src="${note.imageData}" alt="" class="w-full h-full object-cover" />
+          </div>`;
+        } else if (note.mode === 'drawing' && note.drawingData) {
+          previewHtml = `<div class="mt-2 rounded-xl overflow-hidden h-16 bg-zinc-950 border border-white/10">
+            <img src="${note.drawingData}" alt="" class="w-full h-full object-contain" />
+          </div>`;
+        } else if (note.mode === 'audio') {
+          previewHtml = `<div class="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-between text-[11px] font-semibold">
+            <span class="inline-flex items-center gap-1"><i data-lucide="mic" class="w-3 h-3"></i> Voice</span>
+            <span>${formatDuration(note.audioDuration || 0)}</span>
+          </div>`;
+        } else {
+          previewHtml = `<p class="text-xs leading-relaxed mt-1.5 ${clampClass}" style="color: var(--text-secondary);">${escapeHtml(note.body || 'Empty note')}</p>`;
+        }
+
+        const words = countWords(`${note.title} ${note.body || ''} ${(note.items || []).map((i) => i.text).join(' ')}`);
+        const metaText = state.showWordCount ? `${words}w · ${note.updatedAt}` : note.updatedAt;
+
+        return `<div data-note-id="${note.id}" class="note-card bento-card p-3.5 flex flex-col justify-between min-h-[146px] cursor-pointer text-left">
+          <div>
+            <div class="flex items-start justify-between gap-1.5">
+              <h3 class="text-sm font-bold leading-snug line-clamp-1" style="color: var(--text-primary);">${escapeHtml(note.title || 'Untitled')}</h3>
+              <button type="button" data-pin-id="${note.id}" aria-label="Toggle pin"
+                class="pin-btn w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  note.pinned ? 'bg-rose-500/20 text-rose-400' : 'hover:bg-zinc-500/15'
+                }" style="${note.pinned ? '' : 'color: var(--text-muted);'}">
+                <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            ${previewHtml}
+          </div>
+          <div class="mt-3 pt-2 border-t flex items-center justify-between gap-1" style="border-color: var(--border-subtle);">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${badge.bg} ${badge.text} truncate">${escapeHtml(note.folder)}</span>
+            <span class="text-[10px] font-medium shrink-0" style="color: var(--text-muted);">${escapeHtml(metaText)}</span>
+          </div>
+        </div>`;
+      }
+
+      // FAB Menu Toggle
+      function setFabOpen(open) {
+        fabOpen = open;
+        const btn = document.getElementById('fabBtn');
+        const menu = document.getElementById('fabMenu');
+        const backdrop = document.getElementById('fabBackdrop');
+        btn.classList.toggle('open', open);
+        menu.classList.toggle('open', open);
+        menu.setAttribute('aria-hidden', String(!open));
+        backdrop.classList.toggle('hidden', !open);
+      }
+
+      // Editor Open/Close
+      function openEditor(mode, existingNote = null) {
+        setFabOpen(false);
+        stopRecording();
+
+        const defaultFolder = state.selectedFolder !== 'All' ? state.selectedFolder : state.folders[0] || 'Personal';
+        editorState = existingNote
+          ? JSON.parse(JSON.stringify(existingNote))
+          : {
+              id: null,
+              mode,
+              title: '',
+              body: '',
+              folder: defaultFolder,
+              pinned: false,
+              items: [],
+              imageData: '',
+              drawingData: '',
+              audioDuration: 0,
+            };
+
+        const modeLabels = { text: 'Text Note', list: 'Checklist', image: 'Image Note', drawing: 'Sketchpad', audio: 'Voice Memo' };
+        document.getElementById('editorModeBadge').textContent = modeLabels[editorState.mode] || 'Note';
+
+        const folderSel = document.getElementById('editorFolderSelect');
+        folderSel.innerHTML = state.folders
+          .map((f) => `<option value="${escapeHtml(f)}" class="bg-zinc-900 text-white" ${editorState.folder === f ? 'selected' : ''}>${escapeHtml(f)}</option>`)
+          .join('');
+
+        document.getElementById('editorTitleInput').value = editorState.title || '';
+        updateEditorPinVisual();
+        document.getElementById('editorDeleteBtn').classList.toggle('hidden', !editorState.id);
+
+        // Hide all panels
+        ['Text', 'List', 'Image', 'Drawing', 'Audio'].forEach((p) => {
+          document.getElementById(`modePanel${p}`).classList.add('hidden');
+        });
+
+        if (editorState.mode === 'text') {
+          document.getElementById('modePanelText').classList.remove('hidden');
+          const bodyEl = document.getElementById('editorBodyInput');
+          bodyEl.value = editorState.body || '';
+          updateLiveWordCount();
+        } else if (editorState.mode === 'list') {
+          document.getElementById('modePanelList').classList.remove('hidden');
+          renderEditorListItems();
+        } else if (editorState.mode === 'image') {
+          document.getElementById('modePanelImage').classList.remove('hidden');
+          document.getElementById('editorImageCaption').value = editorState.body || '';
+          updateImagePreview();
+        } else if (editorState.mode === 'drawing') {
+          document.getElementById('modePanelDrawing').classList.remove('hidden');
+          initDrawingCanvas(editorState.drawingData);
+        } else if (editorState.mode === 'audio') {
+          document.getElementById('modePanelAudio').classList.remove('hidden');
+          document.getElementById('audioTimerDisplay').textContent = formatDuration(editorState.audioDuration || 0);
+          document.getElementById('editorAudioTranscript').value = editorState.body || '';
+        }
+
+        document.getElementById('editorBackdrop').classList.add('open');
+        lucide.createIcons();
+      }
+
+      function closeEditor() {
+        stopRecording();
+        document.getElementById('editorBackdrop').classList.remove('open');
+        editorState = null;
+      }
+
+      function updateEditorPinVisual() {
+        const btn = document.getElementById('editorPinBtn');
+        if (editorState && editorState.pinned) {
+          btn.classList.add('bg-rose-500/20', 'text-rose-400', 'border-rose-500/40');
+        } else {
+          btn.classList.remove('bg-rose-500/20', 'text-rose-400', 'border-rose-500/40');
+        }
+      }
+
+      function updateLiveWordCount() {
+        const text = document.getElementById('editorBodyInput').value;
+        const w = countWords(text);
+        document.getElementById('editorLiveWordCount').textContent = `${w} ${w === 1 ? 'word' : 'words'}`;
+      }
+
+      function renderEditorListItems() {
+        const container = document.getElementById('listItemsContainer');
+        if (!editorState.items || editorState.items.length === 0) {
+          container.innerHTML = `<p class="text-xs text-center py-4" style="color: var(--text-muted);">No items yet. Add one above.</p>`;
+          return;
+        }
+        container.innerHTML = editorState.items
+          .map(
+            (item, idx) => `<div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border" style="background: var(--bg-card); border-color: var(--border-subtle);">
+              <button type="button" data-toggle-item="${idx}" class="flex items-center gap-2.5 flex-1 text-left">
+                <span class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${item.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-zinc-500'}">
+                  ${item.done ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+                </span>
+                <span class="text-sm ${item.done ? 'line-through opacity-55' : ''}" style="color: var(--text-primary);">${escapeHtml(item.text)}</span>
+              </button>
+              <button type="button" data-remove-item="${idx}" class="text-rose-400 hover:text-rose-300 p-1">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>`
+          )
+          .join('');
+        lucide.createIcons();
+      }
+
+      function updateImagePreview() {
+        const box = document.getElementById('imagePreviewBox');
+        const img = document.getElementById('imagePreviewEl');
+        if (editorState && editorState.imageData) {
+          img.src = editorState.imageData;
+          box.classList.remove('hidden');
+        } else {
+          box.classList.add('hidden');
+        }
+      }
+
+      // Drawing Canvas
+      function initDrawingCanvas(existingDataUrl) {
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (existingDataUrl) {
+          const img = new Image();
+          img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          img.src = existingDataUrl;
+        }
+      }
+
+      function setupCanvasEvents() {
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function getPos(e) {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = canvas.width / rect.width;
+          const scaleY = canvas.height / rect.height;
+          return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY,
+          };
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+          isDrawing = true;
+          canvas.setPointerCapture(e.pointerId);
+          const pos = getPos(e);
+          ctx.beginPath();
+          ctx.moveTo(pos.x, pos.y);
+          ctx.strokeStyle = penColor;
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          if (!isDrawing) return;
+          const pos = getPos(e);
+          ctx.lineTo(pos.x, pos.y);
+          ctx.stroke();
+        });
+
+        canvas.addEventListener('pointerup', () => {
+          isDrawing = false;
+        });
+      }
+
+      // Audio Recorder
+      function stopRecording() {
+        if (audioInterval) {
+          clearInterval(audioInterval);
+          audioInterval = null;
+        }
+        isRecording = false;
+        const card = document.getElementById('audioRecorderCard');
+        const label = document.getElementById('audioRecordLabel');
+        const icon = document.getElementById('audioRecordIcon');
+        if (card) card.classList.remove('recording');
+        if (label) label.textContent = 'Start Recording';
+        if (icon) icon.setAttribute('data-lucide', 'mic');
+        lucide.createIcons();
+      }
+
+      function toggleRecording() {
+        if (!editorState) return;
+        if (isRecording) {
+          stopRecording();
+        } else {
+          isRecording = true;
+          const card = document.getElementById('audioRecorderCard');
+          const label = document.getElementById('audioRecordLabel');
+          const icon = document.getElementById('audioRecordIcon');
+          card.classList.add('recording');
+          label.textContent = 'Stop Recording';
+          icon.setAttribute('data-lucide', 'square');
+          lucide.createIcons();
+          audioInterval = setInterval(() => {
+            editorState.audioDuration = (editorState.audioDuration || 0) + 1;
+            document.getElementById('audioTimerDisplay').textContent = formatDuration(editorState.audioDuration);
+          }, 1000);
+        }
+      }
+
+      // Save Note
+      function saveEditorNote() {
+        if (!editorState) return;
+        stopRecording();
+
+        editorState.title = document.getElementById('editorTitleInput').value.trim() || 'Untitled Note';
+        editorState.folder = document.getElementById('editorFolderSelect').value;
+
+        if (editorState.mode === 'text') {
+          editorState.body = document.getElementById('editorBodyInput').value;
+        } else if (editorState.mode === 'image') {
+          editorState.body = document.getElementById('editorImageCaption').value;
+        } else if (editorState.mode === 'drawing') {
+          const canvas = document.getElementById('drawingCanvas');
+          editorState.drawingData = canvas.toDataURL('image/png');
+        } else if (editorState.mode === 'audio') {
+          editorState.body = document.getElementById('editorAudioTranscript').value;
+        }
+
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        editorState.updatedAt = `Today, ${hh}:${mm}`;
+
+        if (editorState.id) {
+          const idx = state.notes.findIndex((n) => n.id === editorState.id);
+          if (idx !== -1) state.notes[idx] = editorState;
+        } else {
+          editorState.id = 'n_' + Date.now();
+          state.notes.unshift(editorState);
+        }
+
+        saveState();
+        closeEditor();
+        state.activeTab = 'notes';
+        render();
+        showToast('Note saved');
+      }
+
+      // Event Bindings
+      function bindEvents() {
+        setupCanvasEvents();
+
+        // Theme toggles
+        document.getElementById('themeToggleBtn').addEventListener('click', () => {
+          state.darkMode = !state.darkMode;
+          saveState();
+          render();
+        });
+        document.getElementById('settingDarkToggle').addEventListener('click', () => {
+          state.darkMode = !state.darkMode;
+          saveState();
+          render();
+        });
+
+        // Search expand
+        document.getElementById('searchToggleBtn').addEventListener('click', () => {
+          searchOpen = !searchOpen;
+          const wrap = document.getElementById('searchExpand');
+          wrap.classList.toggle('open', searchOpen);
+          if (searchOpen) {
+            setTimeout(() => document.getElementById('searchInput').focus(), 120);
+          } else {
+            state.searchQuery = '';
+            document.getElementById('searchInput').value = '';
+            document.getElementById('clearSearchBtn').classList.add('hidden');
+            render();
+          }
+        });
+
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+          state.searchQuery = e.target.value;
+          document.getElementById('clearSearchBtn').classList.toggle('hidden', !state.searchQuery);
+          render();
+        });
+
+        document.getElementById('clearSearchBtn').addEventListener('click', () => {
+          state.searchQuery = '';
+          document.getElementById('searchInput').value = '';
+          document.getElementById('clearSearchBtn').classList.add('hidden');
+          render();
+        });
+
+        // Quick folder select
+        document.getElementById('quickFolderSelect').addEventListener('change', (e) => {
+          state.selectedFolder = e.target.value;
+          saveState();
+          render();
+        });
+
+        // Pinned Only toggle
+        document.getElementById('pinnedOnlyToggle').addEventListener('click', () => {
+          state.pinnedOnly = !state.pinnedOnly;
+          saveState();
+          render();
+        });
+
+        // Horizontal folder pills
+        document.getElementById('folderFilterBar').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-folder-pill]');
+          if (!btn) return;
+          state.selectedFolder = btn.dataset.folderPill;
+          saveState();
+          render();
+        });
+
+        // Notes Grid delegation (Pin or Open)
+        document.getElementById('notesGrid').addEventListener('click', (e) => {
+          const pinBtn = e.target.closest('[data-pin-id]');
+          if (pinBtn) {
+            e.stopPropagation();
+            const note = state.notes.find((n) => n.id === pinBtn.dataset.pinId);
+            if (note) {
+              note.pinned = !note.pinned;
+              saveState();
+              render();
+              showToast(note.pinned ? 'Note pinned' : 'Note unpinned');
+            }
+            return;
+          }
+          const card = e.target.closest('[data-note-id]');
+          if (card) {
+            const note = state.notes.find((n) => n.id === card.dataset.noteId);
+            if (note) openEditor(note.mode, note);
+          }
+        });
+
+        // Bottom nav tabs
+        document.querySelectorAll('.nav-tab').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            setFabOpen(false);
+            state.activeTab = btn.dataset.tab;
+            render();
+          });
+        });
+
+        // FAB & menu
+        document.getElementById('fabBtn').addEventListener('click', () => setFabOpen(!fabOpen));
+        document.getElementById('fabBackdrop').addEventListener('click', () => setFabOpen(false));
+        document.getElementById('fabMenu').addEventListener('click', (e) => {
+          const pill = e.target.closest('[data-create-mode]');
+          if (!pill) return;
+          openEditor(pill.dataset.createMode, null);
+        });
+
+        // Folders tab
+        document.getElementById('openNewFolderBtn').addEventListener('click', () => {
+          document.getElementById('newFolderBox').classList.remove('hidden');
+          document.getElementById('newFolderInput').focus();
+        });
+        document.getElementById('cancelNewFolderBtn').addEventListener('click', () => {
+          document.getElementById('newFolderBox').classList.add('hidden');
+          document.getElementById('newFolderInput').value = '';
+        });
+        document.getElementById('createFolderBtn').addEventListener('click', () => {
+          const val = document.getElementById('newFolderInput').value.trim();
+          if (!val) return;
+          if (!state.folders.includes(val)) {
+            state.folders.push(val);
+            saveState();
+            showToast(`Folder "${val}" created`);
+          }
+          document.getElementById('newFolderInput').value = '';
+          document.getElementById('newFolderBox').classList.add('hidden');
+          render();
+        });
+        document.getElementById('foldersGrid').addEventListener('click', (e) => {
+          const card = e.target.closest('[data-open-folder]');
+          if (!card) return;
+          state.selectedFolder = card.dataset.openFolder;
+          state.activeTab = 'notes';
+          saveState();
+          render();
+        });
+
+        // Settings tab toggles
+        document.getElementById('settingWordCountToggle').addEventListener('click', () => {
+          state.showWordCount = !state.showWordCount;
+          saveState();
+          render();
+        });
+        document.getElementById('settingCompactToggle').addEventListener('click', () => {
+          state.compactCards = !state.compactCards;
+          saveState();
+          render();
+        });
+
+        // Export JSON
+        document.getElementById('exportJsonBtn').addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify(state.notes, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'my-notes-export.json';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Exported notes as JSON');
+        });
+
+        // Reset sample data dialog
+        document.getElementById('resetDataBtn').addEventListener('click', () => {
+          document.getElementById('dialogTitle').textContent = 'Reset Sample Data?';
+          document.getElementById('dialogMessage').textContent = 'This will restore the default sample notes and folders, replacing your current edits.';
+          document.getElementById('dialogBackdrop').classList.add('open');
+        });
+        document.getElementById('dialogCancelBtn').addEventListener('click', () => {
+          document.getElementById('dialogBackdrop').classList.remove('open');
+        });
+        document.getElementById('dialogConfirmBtn').addEventListener('click', () => {
+          const keepDark = state.darkMode;
+          state = getSampleState();
+          state.darkMode = keepDark;
+          saveState();
+          document.getElementById('dialogBackdrop').classList.remove('open');
+          render();
+          showToast('Sample data restored');
+        });
+
+        // Editor events
+        document.getElementById('editorCloseBtn').addEventListener('click', closeEditor);
+        document.getElementById('editorBackdrop').addEventListener('click', (e) => {
+          if (e.target.id === 'editorBackdrop') closeEditor();
+        });
+        document.getElementById('editorPinBtn').addEventListener('click', () => {
+          if (!editorState) return;
+          editorState.pinned = !editorState.pinned;
+          updateEditorPinVisual();
+        });
+        document.getElementById('editorDeleteBtn').addEventListener('click', () => {
+          if (!editorState || !editorState.id) return;
+          state.notes = state.notes.filter((n) => n.id !== editorState.id);
+          saveState();
+          closeEditor();
+          render();
+          showToast('Note deleted');
+        });
+        document.getElementById('editorSaveBtn').addEventListener('click', saveEditorNote);
+        document.getElementById('editorBodyInput').addEventListener('input', updateLiveWordCount);
+
+        // List editor events
+        document.getElementById('addListItemBtn').addEventListener('click', () => {
+          const input = document.getElementById('newListItemInput');
+          const text = input.value.trim();
+          if (!text || !editorState) return;
+          editorState.items.push({ id: 'li_' + Date.now(), text, done: false });
+          input.value = '';
+          renderEditorListItems();
+        });
+        document.getElementById('newListItemInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('addListItemBtn').click();
+          }
+        });
+        document.getElementById('listItemsContainer').addEventListener('click', (e) => {
+          const toggle = e.target.closest('[data-toggle-item]');
+          if (toggle) {
+            const idx = Number(toggle.dataset.toggleItem);
+            editorState.items[idx].done = !editorState.items[idx].done;
+            renderEditorListItems();
+            return;
+          }
+          const remove = e.target.closest('[data-remove-item]');
+          if (remove) {
+            const idx = Number(remove.dataset.removeItem);
+            editorState.items.splice(idx, 1);
+            renderEditorListItems();
+          }
+        });
+
+        // Image editor events
+        document.getElementById('imageFileInput').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file || !editorState) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            editorState.imageData = ev.target.result;
+            updateImagePreview();
+          };
+          reader.readAsDataURL(file);
+        });
+        document.getElementById('sampleImageBtn').addEventListener('click', () => {
+          if (!editorState) return;
+          editorState.imageData = createSampleSvgDataUri();
+          updateImagePreview();
+        });
+
+        // Drawing editor events
+        document.querySelectorAll('.pen-swatch').forEach((sw) => {
+          sw.addEventListener('click', () => {
+            penColor = sw.dataset.penColor;
+            document.querySelectorAll('.pen-swatch').forEach((s) => s.classList.replace('border-violet-500', 'border-transparent'));
+            sw.classList.replace('border-transparent', 'border-violet-500');
+          });
+        });
+        document.getElementById('clearCanvasBtn').addEventListener('click', () => {
+          const canvas = document.getElementById('drawingCanvas');
+          canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+          if (editorState) editorState.drawingData = '';
+        });
+
+        // Audio recorder events
+        document.getElementById('audioRecordBtn').addEventListener('click', toggleRecording);
+      }
+
+      bindEvents();
+      render();
+    })();
+  </script>
+</body>
+</html>
