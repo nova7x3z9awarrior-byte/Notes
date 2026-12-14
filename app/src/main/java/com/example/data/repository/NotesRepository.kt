@@ -412,6 +412,72 @@ class NotesRepository(
     noteDao.upsertNotes(notes.map { encryptNote(it) })
   }
 
+  suspend fun duplicateNote(source: NoteItem): NoteItem = withContext(Dispatchers.IO) {
+    val copiedAttachments = source.resolvedAttachments().map { att ->
+      val srcFile = File(att.path)
+      val newPath = if (srcFile.exists() && srcFile.isFile) {
+        val ext = srcFile.extension.ifBlank {
+          when (att.type) {
+            NoteAttachmentType.AUDIO -> "m4a"
+            NoteAttachmentType.DRAWING -> "png"
+            NoteAttachmentType.IMAGE -> "jpg"
+          }
+        }
+        val prefix = when (att.type) {
+          NoteAttachmentType.AUDIO -> "audio"
+          NoteAttachmentType.DRAWING -> "draw"
+          NoteAttachmentType.IMAGE -> "img"
+        }
+        val dest = File(mediaDir, "${prefix}_${UUID.randomUUID()}.$ext")
+        runCatching { srcFile.copyTo(dest, overwrite = true); dest.absolutePath }.getOrDefault(att.path)
+      } else {
+        att.path
+      }
+      att.copy(id = "att_${UUID.randomUUID()}", path = newPath)
+    }
+    val now = System.currentTimeMillis()
+    val baseTitle = source.title.trim().ifEmpty { "Untitled Note" }
+    val copyTitle = if (baseTitle.endsWith(" (Copy)")) baseTitle else "$baseTitle (Copy)"
+    val copy = source.copy(
+      id = "note_${UUID.randomUUID()}",
+      title = copyTitle,
+      attachments = copiedAttachments,
+      mediaPath = copiedAttachments.firstOrNull()?.path,
+      checklist = source.checklist.map { it.copy(id = "item_${UUID.randomUUID()}") },
+      reminderAtMillis = null,
+      pinned = false,
+      archived = false,
+      trashed = false,
+      trashedAtMillis = null,
+      createdAtMillis = now,
+      updatedAtMillis = now,
+    )
+    saveNote(copy)
+    copy
+  }
+
+  private fun deleteUnreferencedMediaFiles(notesToDelete: List<NoteItem>, remainingEntities: List<NoteEntity>) {
+    val activePaths = remainingEntities
+      .map { decryptEntity(it) }
+      .flatMap { other ->
+        buildList {
+          other.mediaPath?.takeIf { it.isNotBlank() }?.let { add(it) }
+          other.attachments.forEach { if (it.path.isNotBlank()) add(it.path) }
+        }
+      }
+      .toSet()
+
+    val candidatePaths = buildSet {
+      notesToDelete.forEach { note ->
+        note.mediaPath?.takeIf { it.isNotBlank() }?.let { add(it) }
+        note.attachments.forEach { if (it.path.isNotBlank()) add(it.path) }
+      }
+    }
+    candidatePaths
+      .filter { it !in activePaths }
+      .forEach { path -> runCatching { File(path).delete() } }
+  }
+
   private fun deleteNoteMediaFiles(note: NoteItem) {
     val paths = buildSet {
       note.mediaPath?.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -421,15 +487,17 @@ class NotesRepository(
   }
 
   suspend fun deletePermanently(notes: List<NoteItem>) = withContext(Dispatchers.IO) {
-    notes.forEach { deleteNoteMediaFiles(it) }
+    val deletedIds = notes.map { it.id }.toSet()
+    val remaining = noteDao.getAllNotesSnapshot().filterNot { it.id in deletedIds }
+    deleteUnreferencedMediaFiles(notes, remaining)
     noteDao.deleteNotesByIds(notes.map { it.id })
   }
 
   suspend fun emptyTrash() = withContext(Dispatchers.IO) {
-    val trashedNotes = noteDao.getAllNotesSnapshot().filter { it.trashed }
-    trashedNotes.forEach { entity ->
-      deleteNoteMediaFiles(decryptEntity(entity))
-    }
+    val all = noteDao.getAllNotesSnapshot()
+    val trashedNotes = all.filter { it.trashed }.map { decryptEntity(it) }
+    val remaining = all.filterNot { it.trashed }
+    deleteUnreferencedMediaFiles(trashedNotes, remaining)
     noteDao.emptyTrash()
   }
 
@@ -716,8 +784,15 @@ class NotesRepository(
   }
 
   companion object {
+    private fun hasPossibleMarkdownMarkers(text: String): Boolean =
+      text.indexOf('*') >= 0 ||
+        text.indexOf('`') >= 0 ||
+        text.indexOf('#') >= 0 ||
+        text.indexOf('>') >= 0 ||
+        text.indexOf("- ") >= 0
+
     /**
-     * Searches across title, body, checklist items, and folder.
+     * Searches across title, body (including stripped rich-text/Markdown), checklist items, and folder.
      * Supports full phrase queries like "Material Theory" as well as multi-word matching.
      * When a note is locked (and lock protection is active), body & checklist content are excluded
      * so protected content never leaks in search results or card snippets.
@@ -734,9 +809,19 @@ class NotesRepository(
 
       if (note.title.lowercase().contains(lowerQ)) return true
       if (note.folder.lowercase().contains(lowerQ)) return true
-      if (!hideBodyAndChecklist) {
-        if (note.body.lowercase().contains(lowerQ)) return true
+      val plainBodyLower = if (!hideBodyAndChecklist) {
+        val rawLower = note.body.lowercase()
+        if (rawLower.contains(lowerQ)) return true
+        val stripped = if (hasPossibleMarkdownMarkers(note.body)) {
+          com.example.ui.components.MarkdownFormatter.toPlainText(note.body).lowercase()
+        } else {
+          rawLower
+        }
+        if (stripped.contains(lowerQ)) return true
         if (note.checklist.any { it.text.lowercase().contains(lowerQ) }) return true
+        stripped
+      } else {
+        ""
       }
 
       val tokens = lowerQ.split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -745,7 +830,7 @@ class NotesRepository(
         note.title.lowercase().contains(token) ||
           note.folder.lowercase().contains(token) ||
           (!hideBodyAndChecklist && (
-            note.body.lowercase().contains(token) ||
+            plainBodyLower.contains(token) ||
               note.checklist.any { it.text.lowercase().contains(token) }
             ))
       }
@@ -756,20 +841,24 @@ class NotesRepository(
      */
     fun buildSearchSnippet(note: NoteItem, rawQuery: String, radiusChars: Int = 55): String {
       if (note.locked) return ""
+      val cleanBody = if (hasPossibleMarkdownMarkers(note.body)) {
+        com.example.ui.components.MarkdownFormatter.toPlainText(note.body)
+      } else {
+        note.body
+      }
       val q = rawQuery.trim()
-      if (q.isBlank()) return note.body
-      val body = note.body
-      val idx = body.indexOf(q, ignoreCase = true)
+      if (q.isBlank()) return cleanBody
+      val idx = cleanBody.indexOf(q, ignoreCase = true)
       if (idx >= 0) {
         val start = (idx - radiusChars).coerceAtLeast(0)
-        val end = (idx + q.length + radiusChars).coerceAtMost(body.length)
+        val end = (idx + q.length + radiusChars).coerceAtMost(cleanBody.length)
         val prefix = if (start > 0) "…" else ""
-        val suffix = if (end < body.length) "…" else ""
-        return prefix + body.substring(start, end).replace('\n', ' ') + suffix
+        val suffix = if (end < cleanBody.length) "…" else ""
+        return prefix + cleanBody.substring(start, end).replace('\n', ' ') + suffix
       }
       val listMatch = note.checklist.firstOrNull { it.text.contains(q, ignoreCase = true) }
       if (listMatch != null) return "☑ ${listMatch.text}"
-      return body
+      return cleanBody
     }
   }
 }

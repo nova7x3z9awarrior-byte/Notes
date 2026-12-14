@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -179,6 +184,13 @@ fun HomeScreen(
   var showBatchColorMenu by remember { mutableStateOf(false) }
   var showBatchFolderMenu by remember { mutableStateOf(false) }
 
+  LaunchedEffect(uiState.selectedNoteIds.isEmpty()) {
+    if (uiState.selectedNoteIds.isEmpty()) {
+      showBatchColorMenu = false
+      showBatchFolderMenu = false
+    }
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
@@ -194,33 +206,9 @@ fun HomeScreen(
       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 180.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      // 1. Header or Multi-Select Action Bar
+      // 1. Header
       item(key = "header") {
-        if (uiState.selectedNoteIds.isNotEmpty()) {
-          SelectionActionBar(
-            selectedCount = uiState.selectedNoteIds.size,
-            sectionFilter = uiState.sectionFilter,
-            folders = uiState.folders.map { it.name },
-            showColorMenu = showBatchColorMenu,
-            showFolderMenu = showBatchFolderMenu,
-            onToggleColorMenu = { showBatchColorMenu = it },
-            onToggleFolderMenu = { showBatchFolderMenu = it },
-            onClear = onClearSelection,
-            onPin = { onBatchPin(true) },
-            onSelectColor = {
-              showBatchColorMenu = false
-              onBatchColor(it)
-            },
-            onSelectFolder = {
-              showBatchFolderMenu = false
-              onBatchMoveFolder(it)
-            },
-            onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
-            onTrash = onBatchTrash,
-            onRestore = onBatchRestore,
-            onDeleteForever = { showBatchDeleteConfirm = true },
-          )
-        } else if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
+        if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
           SectionSubHeader(
             section = uiState.sectionFilter,
             count = totalActiveCount,
@@ -756,6 +744,42 @@ fun HomeScreen(
         }
       }
     }
+
+    // Floating Sticky Selection Action Bar (stays pinned at top while scrolling)
+    AnimatedVisibility(
+      visible = uiState.selectedNoteIds.isNotEmpty(),
+      enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+      exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .widthIn(max = 640.dp)
+        .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+      SelectionActionBar(
+        selectedCount = uiState.selectedNoteIds.size,
+        sectionFilter = uiState.sectionFilter,
+        folders = uiState.folders.map { it.name },
+        showColorMenu = showBatchColorMenu,
+        showFolderMenu = showBatchFolderMenu,
+        onToggleColorMenu = { showBatchColorMenu = it },
+        onToggleFolderMenu = { showBatchFolderMenu = it },
+        onClear = onClearSelection,
+        onPin = { onBatchPin(true) },
+        onSelectColor = {
+          showBatchColorMenu = false
+          onBatchColor(it)
+        },
+        onSelectFolder = {
+          showBatchFolderMenu = false
+          onBatchMoveFolder(it)
+        },
+        onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
+        onTrash = onBatchTrash,
+        onRestore = onBatchRestore,
+        onDeleteForever = { showBatchDeleteConfirm = true },
+      )
+    }
   }
 
   if (showEmptyTrashConfirm) {
@@ -994,8 +1018,11 @@ private fun SelectionActionBar(
   Surface(
     shape = RoundedCornerShape(20.dp),
     color = colors.heroSurface,
-    border = BorderStroke(1.dp, SignalOrange),
-    modifier = Modifier.fillMaxWidth()
+    border = BorderStroke(1.5.dp, SignalOrange),
+    shadowElevation = 14.dp,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("selection_action_bar")
   ) {
     Row(
       modifier = Modifier
@@ -1005,7 +1032,10 @@ private fun SelectionActionBar(
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) {
+        IconButton(
+          onClick = onClear,
+          modifier = Modifier.testTag("selection_clear_button")
+        ) {
           Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = Color.White)
         }
         Text(
@@ -1021,7 +1051,10 @@ private fun SelectionActionBar(
           IconButton(onClick = onRestore) {
             Icon(Icons.Filled.RestoreFromTrash, contentDescription = "Restore", tint = Color.White)
           }
-          IconButton(onClick = onDeleteForever) {
+          IconButton(
+            onClick = onDeleteForever,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.DeleteForever, contentDescription = "Delete forever", tint = SignalOrange)
           }
         } else {
@@ -1082,7 +1115,10 @@ private fun SelectionActionBar(
               tint = Color.White
             )
           }
-          IconButton(onClick = onTrash) {
+          IconButton(
+            onClick = onTrash,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.Delete, contentDescription = "Move to trash", tint = SignalOrange)
           }
         }

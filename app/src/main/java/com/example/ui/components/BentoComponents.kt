@@ -421,7 +421,7 @@ fun BentoNoteTile(
     if (searchQuery.isNotBlank()) {
       NotesRepository.buildSearchSnippet(note, searchQuery)
     } else {
-      note.body
+      MarkdownFormatter.toCardPreviewText(note.body)
     }
   }
   val resolvedAtts = remember(note.attachments, note.mediaPath, note.mode, note.audioDurationSec) {

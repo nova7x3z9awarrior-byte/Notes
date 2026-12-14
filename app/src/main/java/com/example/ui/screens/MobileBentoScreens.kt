@@ -5,6 +5,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -65,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -189,6 +192,13 @@ fun MobileBentoHomeScreen(
   var showBatchColorMenu by remember { mutableStateOf(false) }
   var showBatchFolderMenu by remember { mutableStateOf(false) }
 
+  LaunchedEffect(uiState.selectedNoteIds.isEmpty()) {
+    if (uiState.selectedNoteIds.isEmpty()) {
+      showBatchColorMenu = false
+      showBatchFolderMenu = false
+    }
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
@@ -206,31 +216,7 @@ fun MobileBentoHomeScreen(
     ) {
       // 1. Header (App Logo / Profile Photo + "My Notes" + Search icon)
       item(key = "mb_header") {
-        if (uiState.selectedNoteIds.isNotEmpty()) {
-          MobileBentoSelectionActionBar(
-            selectedCount = uiState.selectedNoteIds.size,
-            sectionFilter = uiState.sectionFilter,
-            folders = uiState.folders.map { it.name },
-            showColorMenu = showBatchColorMenu,
-            showFolderMenu = showBatchFolderMenu,
-            onToggleColorMenu = { showBatchColorMenu = it },
-            onToggleFolderMenu = { showBatchFolderMenu = it },
-            onClear = onClearSelection,
-            onPin = { onBatchPin(true) },
-            onSelectColor = {
-              showBatchColorMenu = false
-              onBatchColor(it)
-            },
-            onSelectFolder = {
-              showBatchFolderMenu = false
-              onBatchMoveFolder(it)
-            },
-            onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
-            onTrash = onBatchTrash,
-            onRestore = onBatchRestore,
-            onDeleteForever = { showBatchDeleteConfirm = true },
-          )
-        } else if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
+        if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
           MobileBentoSectionSubHeader(
             section = uiState.sectionFilter,
             count = totalActiveCount,
@@ -830,6 +816,42 @@ fun MobileBentoHomeScreen(
           }
         }
       }
+    }
+
+    // Floating Sticky Selection Action Bar (stays pinned at top while scrolling)
+    AnimatedVisibility(
+      visible = uiState.selectedNoteIds.isNotEmpty(),
+      enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+      exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .widthIn(max = 640.dp)
+        .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+      MobileBentoSelectionActionBar(
+        selectedCount = uiState.selectedNoteIds.size,
+        sectionFilter = uiState.sectionFilter,
+        folders = uiState.folders.map { it.name },
+        showColorMenu = showBatchColorMenu,
+        showFolderMenu = showBatchFolderMenu,
+        onToggleColorMenu = { showBatchColorMenu = it },
+        onToggleFolderMenu = { showBatchFolderMenu = it },
+        onClear = onClearSelection,
+        onPin = { onBatchPin(true) },
+        onSelectColor = {
+          showBatchColorMenu = false
+          onBatchColor(it)
+        },
+        onSelectFolder = {
+          showBatchFolderMenu = false
+          onBatchMoveFolder(it)
+        },
+        onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
+        onTrash = onBatchTrash,
+        onRestore = onBatchRestore,
+        onDeleteForever = { showBatchDeleteConfirm = true },
+      )
     }
   }
 
@@ -1463,7 +1485,10 @@ private fun MobileBentoSelectionActionBar(
     shape = RoundedCornerShape(20.dp),
     color = mbColors.bgCard,
     border = BorderStroke(1.5.dp, VioletPrimary),
-    modifier = Modifier.fillMaxWidth()
+    shadowElevation = 14.dp,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("selection_action_bar")
   ) {
     Row(
       modifier = Modifier
@@ -1473,7 +1498,10 @@ private fun MobileBentoSelectionActionBar(
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) {
+        IconButton(
+          onClick = onClear,
+          modifier = Modifier.testTag("selection_clear_button")
+        ) {
           Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = mbColors.textPrimary)
         }
         Text(
@@ -1489,7 +1517,10 @@ private fun MobileBentoSelectionActionBar(
           IconButton(onClick = onRestore) {
             Icon(Icons.Filled.RestoreFromTrash, contentDescription = "Restore", tint = mbColors.textPrimary)
           }
-          IconButton(onClick = onDeleteForever) {
+          IconButton(
+            onClick = onDeleteForever,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.DeleteForever, contentDescription = "Delete forever", tint = RoseAccent)
           }
         } else {
@@ -1550,7 +1581,10 @@ private fun MobileBentoSelectionActionBar(
               tint = mbColors.textPrimary
             )
           }
-          IconButton(onClick = onTrash) {
+          IconButton(
+            onClick = onTrash,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.Delete, contentDescription = "Move to trash", tint = RoseAccent)
           }
         }

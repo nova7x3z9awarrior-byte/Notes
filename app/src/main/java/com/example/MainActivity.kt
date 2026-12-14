@@ -461,6 +461,8 @@ class MainActivity : FragmentActivity() {
                   onLaunchingSystemPicker = { viewModel.suppressLockForSystemPicker() },
                   onSaveAndAutoSync = { updated, showToast -> viewModel.saveNote(updated, showToast) },
                   onClose = { viewModel.closeEditor() },
+                  onDuplicateNote = { viewModel.duplicateNote(it) },
+                  onCreateFolder = { viewModel.createFolder(it) },
                   onMoveToTrash = { viewModel.moveSingleNoteToTrash(it) },
                   onArchiveToggle = { viewModel.archiveSingleNote(it) },
                   onRestoreFromTrash = { viewModel.restoreSingleNote(it) },

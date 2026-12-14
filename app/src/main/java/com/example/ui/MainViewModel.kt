@@ -478,6 +478,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun duplicateNote(note: NoteItem) {
+    viewModelScope.launch {
+      repository.duplicateNote(note)
+      refreshStorageBytes()
+      showToast("Note copied")
+    }
+  }
+
   fun togglePinNote(note: NoteItem) {
     viewModelScope.launch {
       repository.togglePin(note)

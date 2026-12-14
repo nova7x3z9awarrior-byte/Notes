@@ -5,6 +5,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -61,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -185,6 +188,13 @@ fun ModularHomeScreen(
   var showBatchColorMenu by remember { mutableStateOf(false) }
   var showBatchFolderMenu by remember { mutableStateOf(false) }
 
+  LaunchedEffect(uiState.selectedNoteIds.isEmpty()) {
+    if (uiState.selectedNoteIds.isEmpty()) {
+      showBatchColorMenu = false
+      showBatchFolderMenu = false
+    }
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
@@ -202,31 +212,7 @@ fun ModularHomeScreen(
     ) {
       // 1. Header (App Logo / Photo + My Notes + Search button)
       item(key = "modular_header") {
-        if (uiState.selectedNoteIds.isNotEmpty()) {
-          ModularSelectionActionBar(
-            selectedCount = uiState.selectedNoteIds.size,
-            sectionFilter = uiState.sectionFilter,
-            folders = uiState.folders.map { it.name },
-            showColorMenu = showBatchColorMenu,
-            showFolderMenu = showBatchFolderMenu,
-            onToggleColorMenu = { showBatchColorMenu = it },
-            onToggleFolderMenu = { showBatchFolderMenu = it },
-            onClear = onClearSelection,
-            onPin = { onBatchPin(true) },
-            onSelectColor = {
-              showBatchColorMenu = false
-              onBatchColor(it)
-            },
-            onSelectFolder = {
-              showBatchFolderMenu = false
-              onBatchMoveFolder(it)
-            },
-            onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
-            onTrash = onBatchTrash,
-            onRestore = onBatchRestore,
-            onDeleteForever = { showBatchDeleteConfirm = true },
-          )
-        } else if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
+        if (uiState.sectionFilter != NotesSectionFilter.ACTIVE) {
           ModularSectionSubHeader(
             section = uiState.sectionFilter,
             count = totalActiveCount,
@@ -724,6 +710,42 @@ fun ModularHomeScreen(
           }
         }
       }
+    }
+
+    // Floating Sticky Selection Action Bar (stays pinned at top while scrolling)
+    AnimatedVisibility(
+      visible = uiState.selectedNoteIds.isNotEmpty(),
+      enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+      exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .widthIn(max = 640.dp)
+        .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+      ModularSelectionActionBar(
+        selectedCount = uiState.selectedNoteIds.size,
+        sectionFilter = uiState.sectionFilter,
+        folders = uiState.folders.map { it.name },
+        showColorMenu = showBatchColorMenu,
+        showFolderMenu = showBatchFolderMenu,
+        onToggleColorMenu = { showBatchColorMenu = it },
+        onToggleFolderMenu = { showBatchFolderMenu = it },
+        onClear = onClearSelection,
+        onPin = { onBatchPin(true) },
+        onSelectColor = {
+          showBatchColorMenu = false
+          onBatchColor(it)
+        },
+        onSelectFolder = {
+          showBatchFolderMenu = false
+          onBatchMoveFolder(it)
+        },
+        onArchive = { onBatchArchive(uiState.sectionFilter != NotesSectionFilter.ARCHIVED) },
+        onTrash = onBatchTrash,
+        onRestore = onBatchRestore,
+        onDeleteForever = { showBatchDeleteConfirm = true },
+      )
     }
   }
 
@@ -1340,8 +1362,11 @@ private fun ModularSelectionActionBar(
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = modColors.card,
-    border = BorderStroke(1.dp, modColors.accentRed),
-    modifier = Modifier.fillMaxWidth()
+    border = BorderStroke(1.5.dp, modColors.accentRed),
+    shadowElevation = 14.dp,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("selection_action_bar")
   ) {
     Row(
       modifier = Modifier
@@ -1351,7 +1376,10 @@ private fun ModularSelectionActionBar(
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) {
+        IconButton(
+          onClick = onClear,
+          modifier = Modifier.testTag("selection_clear_button")
+        ) {
           Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = modColors.textPrimary)
         }
         Text(
@@ -1367,7 +1395,10 @@ private fun ModularSelectionActionBar(
           IconButton(onClick = onRestore) {
             Icon(Icons.Filled.RestoreFromTrash, contentDescription = "Restore", tint = modColors.textPrimary)
           }
-          IconButton(onClick = onDeleteForever) {
+          IconButton(
+            onClick = onDeleteForever,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.DeleteForever, contentDescription = "Delete forever", tint = modColors.accentRed)
           }
         } else {
@@ -1428,7 +1459,10 @@ private fun ModularSelectionActionBar(
               tint = modColors.textPrimary
             )
           }
-          IconButton(onClick = onTrash) {
+          IconButton(
+            onClick = onTrash,
+            modifier = Modifier.testTag("selection_delete_button")
+          ) {
             Icon(Icons.Filled.Delete, contentDescription = "Move to trash", tint = modColors.accentRed)
           }
         }

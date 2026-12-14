@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Notes Editor</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #050505;
+      color: #f3f4f6;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+    .font-mono-ui {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    textarea:focus, input:focus {
+      outline: none;
+    }
+    #note-card {
+      transition: background-color 0.28s ease;
+    }
+    .sheet-enter {
+      animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes slideUp {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .markdown-preview h1, .markdown-preview h2, .markdown-preview h3 {
+      font-weight: 600;
+      margin-top: 0.7rem;
+      margin-bottom: 0.35rem;
+      color: #ffffff;
+    }
+    .markdown-preview h1 { font-size: 1.3rem; }
+    .markdown-preview h2 { font-size: 1.1rem; }
+    .markdown-preview p { margin-bottom: 0.55rem; line-height: 1.6; color: #d4d4d8; }
+    .markdown-preview code {
+      background: rgba(255,255,255,0.08);
+      padding: 0.12rem 0.35rem;
+      border-radius: 0.3rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.84rem;
+    }
+    .markdown-preview blockquote {
+      border-left: 3px solid #E13227;
+      padding-left: 0.75rem;
+      color: #a1a1aa;
+      margin: 0.5rem 0;
+      font-style: italic;
+    }
+    .markdown-preview ul {
+      list-style: disc;
+      padding-left: 1.25rem;
+      margin-bottom: 0.55rem;
+      color: #d4d4d8;
+    }
+  </style>
+</head>
+<body class="h-dvh w-screen flex items-center justify-center bg-[#050505]">
+
+  <!-- App Container (Original Pitch-Dark Theme) -->
+  <div id="app-shell" class="relative w-full max-w-md h-dvh md:h-[93dvh] md:max-h-[880px] md:rounded-[2rem] md:border md:border-[#262626] md:shadow-2xl flex flex-col overflow-hidden bg-[#0B0B0B]">
+
+    <!-- Top Bar (X, General ▾, Undo, Redo, Bell, Search, Pin) -->
+    <header class="flex items-center justify-between px-4 pt-4 pb-2.5 shrink-0 z-10">
+      <div class="flex items-center gap-2.5">
+        <button id="btn-back" title="Close" class="w-10 h-10 rounded-full bg-[#161616] border border-[#262626] hover:bg-[#202020] flex items-center justify-center text-gray-200 transition active:scale-95">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-category" class="flex items-center gap-1.5 px-3.5 h-10 rounded-full bg-[#161616] border border-[#262626] hover:bg-[#202020] text-xs font-medium text-gray-200 transition active:scale-95">
+          <span id="category-label">General</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-gray-400"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1">
+        <button id="btn-undo" title="Undo" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:bg-white/10 disabled:opacity-30 transition active:scale-95" disabled>
+          <i data-lucide="undo-2" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-redo" title="Redo" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:bg-white/10 disabled:opacity-30 transition active:scale-95" disabled>
+          <i data-lucide="redo-2" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-reminder" title="Reminder" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:bg-white/10 transition active:scale-95">
+          <i data-lucide="bell" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-search" title="Search in note" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:bg-white/10 transition active:scale-95">
+          <i data-lucide="search" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-pin" title="Pin note" class="ml-1 w-10 h-10 rounded-full bg-[#161616] border border-[#262626] hover:bg-[#202020] flex items-center justify-center text-gray-300 transition active:scale-95">
+          <i data-lucide="pin" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Search Bar (Hidden by default) -->
+    <div id="search-bar" class="hidden px-4 pb-2 shrink-0">
+      <div class="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#161616] border border-[#262626]">
+        <i data-lucide="search" class="w-4 h-4 text-gray-400 shrink-0"></i>
+        <input id="search-input" type="text" placeholder="Find in note..." class="w-full bg-transparent text-sm text-white placeholder-gray-500" />
+        <span id="search-count" class="text-xs font-mono-ui text-gray-400 shrink-0"></span>
+        <button id="btn-close-search" class="text-gray-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-y-auto px-4 pt-2 pb-4 no-scrollbar flex flex-col gap-3">
+
+      <!-- Title + TEXT Badge Row -->
+      <div class="flex items-center justify-between gap-2 px-0.5 shrink-0">
+        <input
+          id="note-title"
+          type="text"
+          placeholder="Note title..."
+          value="Weekly Design Sync"
+          class="w-full bg-transparent text-[22px] font-medium text-white placeholder-[#52525b] tracking-tight"
+        />
+        <span id="mode-badge" class="font-mono-ui text-[11px] font-medium tracking-wider px-3 py-1.5 rounded-full bg-[#161616] border border-[#262626] text-gray-300 shrink-0">
+          TEXT
+        </span>
+      </div>
+
+      <!-- Clean Word Count Row (Color dots moved to bottom Palette button) -->
+      <div class="flex items-center justify-between gap-2 px-0.5 shrink-0">
+        <span id="word-count-text" class="font-mono-ui text-[12px] text-[#8e8e93]">0 / 100,000 words</span>
+        <div id="badges-row" class="hidden flex-wrap items-center gap-1.5"></div>
+      </div>
+
+      <!-- Note Body Card (With moved Formatting Bar, Color Dots, and 4 Compact Action Buttons INSIDE) -->
+      <div id="note-card" class="flex-1 min-h-[280px] rounded-2xl bg-[#141414] border border-[#262626] pt-4 px-4 pb-3 flex flex-col justify-between gap-2.5">
+
+        <!-- Scrollable Note Content inside the box -->
+        <div class="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3">
+          <!-- Attached Media / Voice / Sketches -->
+          <div id="attachments-container" class="flex flex-col gap-2.5 empty:hidden"></div>
+
+          <!-- Checklist Items -->
+          <div id="checklist-container" class="flex flex-col gap-1.5 empty:hidden"></div>
+
+          <!-- Textarea / Markdown Preview -->
+          <textarea
+            id="note-body"
+            placeholder="Write your note here... (Markdown supported, up to 100,000 words offline)"
+            class="w-full flex-1 bg-transparent text-[15px] leading-relaxed text-gray-200 placeholder-[#52525b] resize-none min-h-[180px] caret-[#E13227]"
+          >Clean distraction-free note box. All tools are neatly tucked into the 4 buttons below:
+
+- **+** for Photo, Sketch, Voice & Checklist
+- **Palette** for the 6 note color themes
+- **A** for Preview & Markdown formatting
+- **⋮** for Note options</textarea>
+
+          <div id="markdown-preview" class="hidden markdown-preview flex-1 text-[15px] leading-relaxed text-gray-200"></div>
+        </div>
+
+        <!-- Expandable Panel 1: 6 Color Dots (Toggled by Palette button inside box) -->
+        <div id="color-panel" class="hidden p-2.5 rounded-2xl bg-[#1a1a1c] border border-[#2a2a2d] flex items-center justify-between shrink-0 sheet-enter">
+          <span class="font-mono-ui text-[11px] text-gray-400 pl-1">Color</span>
+          <div id="color-dots" class="flex items-center gap-2.5"></div>
+        </div>
+
+        <!-- Expandable Panel 2: Formatting Toolbar (Toggled by 'A' button inside box) -->
+        <div id="format-bar" class="hidden p-1.5 rounded-2xl bg-[#1a1a1c] border border-[#2a2a2d] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 sheet-enter">
+          <button id="btn-preview-toggle" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#252528] hover:bg-[#2f2f33] text-xs font-medium text-gray-200 transition shrink-0">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+            <span>Preview</span>
+          </button>
+          <button data-fmt="bold" title="Bold" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-xs font-bold text-gray-200 shrink-0">B</button>
+          <button data-fmt="italic" title="Italic" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-xs italic font-serif text-gray-200 shrink-0">I</button>
+          <button data-fmt="heading" title="Heading" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-xs font-semibold text-gray-200 shrink-0">T</button>
+          <button data-fmt="bullet" title="Bullet List" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-gray-200 shrink-0">
+            <i data-lucide="list" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="btn-fmt-checklist" title="Checklist" class="w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-gray-200 shrink-0">
+            <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+          </button>
+          <button data-fmt="code" title="Code" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-gray-200 shrink-0">
+            <i data-lucide="code" class="w-3.5 h-3.5"></i>
+          </button>
+          <button data-fmt="quote" title="Quote" class="fmt-btn w-8 h-8 rounded-xl bg-[#222225] hover:bg-[#2c2c30] flex items-center justify-center text-gray-200 shrink-0">
+            <i data-lucide="quote" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Compact 4-Button Bar INSIDE the Note Box -->
+        <div class="pt-2.5 border-t border-white/[0.06] flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <button id="btn-bottom-add" title="Add Photo, Sketch, Voice, Checklist" class="w-9 h-9 rounded-full bg-[#1c1c1e] border border-[#2b2b2e] hover:border-[#E13227]/60 hover:bg-[#242426] flex items-center justify-center text-gray-300 transition active:scale-95">
+              <i data-lucide="plus-square" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-bottom-palette" title="Note color theme" class="w-9 h-9 rounded-full bg-[#1c1c1e] border border-[#2b2b2e] hover:border-[#E13227]/60 hover:bg-[#242426] flex items-center justify-center text-gray-300 transition active:scale-95">
+              <i data-lucide="palette" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-bottom-format" title="Text formatting & Preview" class="w-9 h-9 rounded-full bg-[#1c1c1e] border border-[#2b2b2e] hover:border-[#E13227]/60 hover:bg-[#242426] flex items-center justify-center text-gray-300 transition active:scale-95">
+              <span class="text-sm font-semibold underline decoration-[#E13227] decoration-2 underline-offset-3">A</span>
+            </button>
+          </div>
+
+          <button id="btn-bottom-more" title="More options" class="w-9 h-9 rounded-full bg-[#1c1c1e] border border-[#2b2b2e] hover:border-[#E13227]/60 hover:bg-[#242426] flex items-center justify-center text-gray-300 transition active:scale-95">
+            <i data-lucide="more-vertical" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+      </div>
+
+    </main>
+
+    <!-- Backdrop for Bottom Sheets -->
+    <div id="sheet-backdrop" class="hidden absolute inset-0 bg-black/70 backdrop-blur-[2px] z-20"></div>
+
+    <!-- '+' Add Sheet (Photo, Sketch, Voice, Checklist) -->
+    <div id="add-sheet" class="hidden absolute bottom-0 inset-x-0 bg-[#141414] rounded-t-3xl border-t border-[#262626] p-4 pb-5 z-30 sheet-enter">
+      <div class="w-9 h-1 bg-[#3f3f46] rounded-full mx-auto mb-3.5"></div>
+      <h3 class="font-mono-ui text-[11px] uppercase tracking-wider text-gray-400 mb-3 px-1">Insert Block</h3>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="sheet-add-photo" class="flex items-center gap-3 p-3 rounded-2xl bg-[#1c1c1e] border border-[#262626] hover:border-[#E13227]/50 text-left transition">
+          <i data-lucide="image" class="w-4 h-4 text-[#E13227] shrink-0"></i>
+          <div>
+            <div class="text-xs font-medium text-white">Photo</div>
+            <div class="text-[10px] text-gray-400">Upload image</div>
+          </div>
+        </button>
+        <button id="sheet-add-sketch" class="flex items-center gap-3 p-3 rounded-2xl bg-[#1c1c1e] border border-[#262626] hover:border-[#E13227]/50 text-left transition">
+          <i data-lucide="pen-tool" class="w-4 h-4 text-[#E13227] shrink-0"></i>
+          <div>
+            <div class="text-xs font-medium text-white">Sketch</div>
+            <div class="text-[10px] text-gray-400">Draw canvas</div>
+          </div>
+        </button>
+        <button id="sheet-add-voice" class="flex items-center gap-3 p-3 rounded-2xl bg-[#1c1c1e] border border-[#262626] hover:border-[#E13227]/50 text-left transition">
+          <i data-lucide="mic" class="w-4 h-4 text-[#E13227] shrink-0"></i>
+          <div>
+            <div class="text-xs font-medium text-white">Voice</div>
+            <div class="text-[10px] text-gray-400">Audio memo</div>
+          </div>
+        </button>
+        <button id="sheet-add-checklist" class="flex items-center gap-3 p-3 rounded-2xl bg-[#1c1c1e] border border-[#262626] hover:border-[#E13227]/50 text-left transition">
+          <i data-lucide="check-square" class="w-4 h-4 text-[#E13227] shrink-0"></i>
+          <div>
+            <div class="text-xs font-medium text-white">Checklist</div>
+            <div class="text-[10px] text-gray-400">Todo item</div>
+          </div>
+        </button>
+      </div>
+      <input id="photo-file-input" type="file" accept="image/*" class="hidden" />
+    </div>
+
+    <!-- '⋮' More Options Menu -->
+    <div id="more-sheet" class="hidden absolute bottom-0 inset-x-0 bg-[#141414] rounded-t-3xl border-t border-[#262626] px-4 pt-3 pb-4 z-30 sheet-enter">
+      <div class="w-9 h-1 bg-[#3f3f46] rounded-full mx-auto mb-3"></div>
+      <div class="flex items-center justify-between px-2.5 pb-2.5 mb-1.5 border-b border-[#242426]">
+        <span id="edited-status" class="text-xs font-medium text-gray-200">Edited just now</span>
+        <span class="font-mono-ui text-[10px] text-gray-500 uppercase tracking-wider">Options</span>
+      </div>
+      <div class="flex flex-col gap-0.5">
+        <button id="more-reminder" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="bell-plus" class="w-4 h-4 text-gray-400"></i>
+          <span>Reminder</span>
+        </button>
+        <button id="more-find" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="search" class="w-4 h-4 text-gray-400"></i>
+          <span>Find in note</span>
+        </button>
+        <button id="more-copy" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="copy" class="w-4 h-4 text-gray-400"></i>
+          <span>Make a copy</span>
+        </button>
+        <button id="more-export" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="share-2" class="w-4 h-4 text-gray-400"></i>
+          <span>Send</span>
+        </button>
+        <button id="more-labels" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="tag" class="w-4 h-4 text-gray-400"></i>
+          <span>Labels</span>
+        </button>
+        <button id="more-clear" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#E13227]/10 text-[13px] text-[#E13227] transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <span>Delete</span>
+        </button>
+        <button id="more-help" class="flex items-center gap-3.5 px-3 py-2.5 rounded-xl hover:bg-[#1f1f22] text-[13px] text-gray-200 transition">
+          <i data-lucide="help-circle" class="w-4 h-4 text-gray-400"></i>
+          <span>Help &amp; feedback</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Category / Labels Picker Sheet -->
+    <div id="category-sheet" class="hidden absolute bottom-0 inset-x-0 bg-[#141414] rounded-t-3xl border-t border-[#262626] p-4 pb-5 z-30 sheet-enter">
+      <div class="w-9 h-1 bg-[#3f3f46] rounded-full mx-auto mb-3.5"></div>
+      <h3 class="font-mono-ui text-[11px] uppercase tracking-wider text-gray-400 mb-2.5 px-2">Labels &amp; Category</h3>
+      <div id="category-options" class="flex flex-col gap-1"></div>
+    </div>
+
+    <!-- Help & Feedback Modal -->
+    <div id="help-modal" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-40 flex items-center justify-center p-5">
+      <div class="w-full max-w-xs rounded-2xl bg-[#161616] border border-[#262626] p-4 shadow-2xl sheet-enter">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm font-semibold text-white">Markdown &amp; Shortcuts</span>
+          <button id="help-close" class="text-gray-400 hover:text-white">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="space-y-2 text-xs text-gray-300 font-mono-ui">
+          <div class="flex justify-between"><span>**bold**</span><span class="text-gray-500">Bold text</span></div>
+          <div class="flex justify-between"><span>*italic*</span><span class="text-gray-500">Italic text</span></div>
+          <div class="flex justify-between"><span>## Heading</span><span class="text-gray-500">Section title</span></div>
+          <div class="flex justify-between"><span>- item</span><span class="text-gray-500">Bullet list</span></div>
+          <div class="flex justify-between"><span>&gt; quote</span><span class="text-gray-500">Blockquote</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sketch Canvas Modal -->
+    <div id="sketch-modal" class="hidden absolute inset-0 bg-[#0B0B0B] z-40 flex flex-col">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[#262626]">
+        <button id="sketch-cancel" class="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Cancel</button>
+        <span class="font-mono-ui text-xs uppercase tracking-wider text-white">Sketch</span>
+        <button id="sketch-save" class="px-4 py-1.5 rounded-full bg-[#E13227] text-white text-xs font-semibold hover:bg-[#c8281e]">Done</button>
+      </div>
+      <div class="flex-1 relative bg-[#141414] touch-none">
+        <canvas id="sketch-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+      </div>
+      <div class="flex items-center justify-between px-5 py-3 bg-[#161616] border-t border-[#262626]">
+        <div class="flex items-center gap-3">
+          <button data-pen="#ffffff" class="pen-color w-6 h-6 rounded-full bg-white ring-2 ring-[#E13227] ring-offset-2 ring-offset-[#161616]"></button>
+          <button data-pen="#E13227" class="pen-color w-6 h-6 rounded-full bg-[#E13227]"></button>
+          <button data-pen="#eab308" class="pen-color w-6 h-6 rounded-full bg-yellow-500"></button>
+          <button data-pen="#3b82f6" class="pen-color w-6 h-6 rounded-full bg-blue-500"></button>
+        </div>
+        <button id="sketch-clear" class="text-xs text-gray-300 hover:text-white px-3 py-1.5 rounded-lg bg-[#262626]">Clear</button>
+      </div>
+    </div>
+
+    <!-- Voice Recorder Bar -->
+    <div id="voice-recorder-bar" class="hidden mx-4 mb-3 p-3 rounded-2xl bg-[#161616] border border-[#E13227]/50 flex items-center justify-between z-20 sheet-enter">
+      <div class="flex items-center gap-3">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#E13227] animate-pulse"></span>
+        <span class="text-sm font-medium text-white">Recording...</span>
+        <span id="voice-timer" class="text-xs font-mono-ui text-gray-400">00:00</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="voice-cancel" class="px-3 py-1.5 rounded-xl text-xs text-gray-400 hover:bg-white/10">Cancel</button>
+        <button id="voice-stop" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#E13227] text-white hover:bg-[#c8281e]">Save</button>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-20 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#1f1f1f] border border-[#3f3f46] text-white text-xs font-medium shadow-xl z-50 whitespace-nowrap">
+      Saved
+    </div>
+
+  </div>
+
+  <script>
+    const THEMES = [
+      { id: 'default', name: 'Default', cardBg: '#141414', dot: '#d4d4d8' },
+      { id: 'red', name: 'Crimson', cardBg: '#221313', dot: '#f94f2e' },
+      { id: 'amber', name: 'Amber', cardBg: '#211c10', dot: '#eab308' },
+      { id: 'green', name: 'Emerald', cardBg: '#102117', dot: '#22c55e' },
+      { id: 'blue', name: 'Cobalt', cardBg: '#121b29', dot: '#3b82f6' },
+      { id: 'purple', name: 'Violet', cardBg: '#1d1426', dot: '#a855f7' }
+    ];
+
+    const CATEGORIES = ['General', 'Work', 'Ideas', 'Personal', 'Journal'];
+
+    const state = {
+      title: 'Weekly Design Sync',
+      body: `Clean distraction-free note box. All tools are neatly tucked into the 4 buttons below:\n\n- **+** for Photo, Sketch, Voice & Checklist\n- **Palette** for the 6 note color themes\n- **A** for Preview & Markdown formatting\n- **⋮** for Note options`,
+      category: 'General',
+      themeId: 'default',
+      pinned: false,
+      reminder: false,
+      previewMode: false,
+      activeBoxPanel: null, // 'color' | 'format' | null
+      checklist: [
+        { id: 1, text: 'Tap Palette for the 6 color dots', done: true },
+        { id: 2, text: 'Tap A for Preview & formatting tools', done: false }
+      ],
+      attachments: [],
+      undoStack: [],
+      redoStack: []
+    };
+
+    const noteCard = document.getElementById('note-card');
+    const titleEl = document.getElementById('note-title');
+    const bodyEl = document.getElementById('note-body');
+    const previewEl = document.getElementById('markdown-preview');
+    const wordCountText = document.getElementById('word-count-text');
+    const checklistContainer = document.getElementById('checklist-container');
+    const attachmentsContainer = document.getElementById('attachments-container');
+    const badgesRow = document.getElementById('badges-row');
+    const colorPanel = document.getElementById('color-panel');
+    const formatBar = document.getElementById('format-bar');
+    const sheetBackdrop = document.getElementById('sheet-backdrop');
+    const addSheet = document.getElementById('add-sheet');
+    const moreSheet = document.getElementById('more-sheet');
+    const categorySheet = document.getElementById('category-sheet');
+    const helpModal = document.getElementById('help-modal');
+    const btnPin = document.getElementById('btn-pin');
+    const btnReminder = document.getElementById('btn-reminder');
+    const btnUndo = document.getElementById('btn-undo');
+    const btnRedo = document.getElementById('btn-redo');
+    const btnBottomPalette = document.getElementById('btn-bottom-palette');
+    const btnBottomFormat = document.getElementById('btn-bottom-format');
+    const toastEl = document.getElementById('toast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      toastEl.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100');
+        toastEl.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    function updateEditedTime() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('edited-status').textContent = `Edited ${timeStr}`;
+    }
+
+    function updateUndoRedoButtons() {
+      btnUndo.disabled = state.undoStack.length === 0;
+      btnRedo.disabled = state.redoStack.length === 0;
+    }
+
+    function pushHistory() {
+      state.undoStack.push(state.body);
+      if (state.undoStack.length > 30) state.undoStack.shift();
+      state.redoStack = [];
+      updateUndoRedoButtons();
+    }
+
+    function countWords(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return 0;
+      return trimmed.split(/\s+/).length;
+    }
+
+    function updateWordCount() {
+      const total = countWords(state.title + ' ' + state.body);
+      wordCountText.textContent = `${total.toLocaleString()} / 100,000 words`;
+    }
+
+    function renderMarkdown(md) {
+      let html = md
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+      html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+      html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+      html = html.replace(/^> (.*$)/gim, '<blockquote>$1</blockquote>');
+      html = html.replace(/\*\*(.*?)\*\*/gim, '<strong class="text-white font-semibold">$1</strong>');
+      html = html.replace(/\*(.*?)\*/gim, '<em>$1</em>');
+      html = html.replace(/`([^`]+)`/gim, '<code>$1</code>');
+      html = html.replace(/^- (.*$)/gim, '<li>$1</li>');
+      html = html.replace(/(<li>.*<\/li>)/gims, '<ul>$1</ul>');
+      html = html.replace(/\n\n/g, '</p><p>');
+      html = html.replace(/\n/g, '<br>');
+      return `<p>${html}</p>`;
+    }
+
+    function renderTheme() {
+      const theme = THEMES.find(t => t.id === state.themeId) || THEMES[0];
+      noteCard.style.backgroundColor = theme.cardBg;
+
+      const dotsEl = document.getElementById('color-dots');
+      dotsEl.innerHTML = '';
+      THEMES.forEach(t => {
+        const btn = document.createElement('button');
+        const isActive = t.id === state.themeId;
+        btn.className = `w-6 h-6 rounded-full transition transform active:scale-90 ${isActive ? 'ring-2 ring-[#E13227] ring-offset-2 ring-offset-[#1a1a1c]' : ''}`;
+        btn.style.backgroundColor = t.dot;
+        btn.title = t.name;
+        btn.addEventListener('click', () => {
+          state.themeId = t.id;
+          renderTheme();
+        });
+        dotsEl.appendChild(btn);
+      });
+    }
+
+    function toggleBoxPanel(panel) {
+      state.activeBoxPanel = state.activeBoxPanel === panel ? null : panel;
+      colorPanel.classList.toggle('hidden', state.activeBoxPanel !== 'color');
+      formatBar.classList.toggle('hidden', state.activeBoxPanel !== 'format');
+
+      const paletteActive = state.activeBoxPanel === 'color';
+      btnBottomPalette.classList.toggle('border-[#E13227]/60', paletteActive);
+      btnBottomPalette.classList.toggle('bg-[#241616]', paletteActive);
+      btnBottomPalette.classList.toggle('text-white', paletteActive);
+
+      const fmtActive = state.activeBoxPanel === 'format';
+      btnBottomFormat.classList.toggle('border-[#E13227]/60', fmtActive);
+      btnBottomFormat.classList.toggle('bg-[#241616]', fmtActive);
+      btnBottomFormat.classList.toggle('text-white', fmtActive);
+    }
+
+    function renderBadges() {
+      badgesRow.innerHTML = '';
+      if (state.pinned) {
+        const b = document.createElement('span');
+        b.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E13227]/15 border border-[#E13227]/30 text-[#E13227] text-[10px] font-medium';
+        b.innerHTML = '<i data-lucide="pin" class="w-2.5 h-2.5"></i> Pinned';
+        badgesRow.appendChild(b);
+      }
+      if (state.reminder) {
+        const b = document.createElement('span');
+        b.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-[#262626] text-gray-200 text-[10px] font-medium';
+        b.innerHTML = '<i data-lucide="bell" class="w-2.5 h-2.5 text-[#E13227]"></i> Today 6 PM';
+        badgesRow.appendChild(b);
+      }
+      badgesRow.classList.toggle('hidden', !state.pinned && !state.reminder);
+      badgesRow.classList.toggle('flex', state.pinned || state.reminder);
+      lucide.createIcons();
+    }
+
+    function renderChecklist() {
+      checklistContainer.innerHTML = '';
+      state.checklist.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2.5 py-0.5';
+
+        const cb = document.createElement('button');
+        cb.className = `w-5 h-5 rounded-md border flex items-center justify-center transition shrink-0 ${item.done ? 'bg-[#E13227] border-[#E13227] text-white' : 'border-[#3f3f46] hover:border-gray-300'}`;
+        cb.innerHTML = item.done ? '<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>' : '';
+        cb.addEventListener('click', () => {
+          item.done = !item.done;
+          updateEditedTime();
+          renderChecklist();
+        });
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = item.text;
+        input.placeholder = 'Checklist item...';
+        input.className = `flex-1 bg-transparent text-sm ${item.done ? 'line-through text-gray-500' : 'text-gray-200'}`;
+        input.addEventListener('input', (e) => {
+          item.text = e.target.value;
+          updateEditedTime();
+        });
+
+        const del = document.createElement('button');
+        del.className = 'text-gray-500 hover:text-[#E13227] p-1';
+        del.innerHTML = '<i data-lucide="x" class="w-3.5 h-3.5"></i>';
+        del.addEventListener('click', () => {
+          state.checklist = state.checklist.filter(c => c.id !== item.id);
+          renderChecklist();
+        });
+
+        row.append(cb, input, del);
+        checklistContainer.appendChild(row);
+      });
+      lucide.createIcons();
+    }
+
+    function renderAttachments() {
+      attachmentsContainer.innerHTML = '';
+      state.attachments.forEach(att => {
+        const card = document.createElement('div');
+        if (att.type === 'photo' || att.type === 'sketch') {
+          card.className = 'rounded-xl bg-[#0B0B0B] border border-[#262626] overflow-hidden';
+          card.innerHTML = `
+            <img src="${att.src}" alt="${att.type}" class="w-full max-h-40 object-contain" />
+            <div class="flex items-center justify-between px-3 py-1.5 text-[11px] text-gray-400 border-t border-[#262626]">
+              <span class="capitalize font-mono-ui">${att.type}</span>
+              <button class="att-del text-[#E13227] hover:underline">Remove</button>
+            </div>
+          `;
+        } else if (att.type === 'voice') {
+          card.className = 'flex items-center justify-between px-3 py-2 rounded-xl bg-[#0B0B0B] border border-[#262626]';
+          card.innerHTML = `
+            <div class="flex items-center gap-3">
+              <button class="voice-play w-8 h-8 rounded-full bg-[#E13227]/15 text-[#E13227] flex items-center justify-center">
+                <i data-lucide="play" class="w-4 h-4"></i>
+              </button>
+              <div>
+                <div class="text-xs font-medium text-white">Voice Memo</div>
+                <div class="text-[11px] font-mono-ui text-gray-400">${att.duration}</div>
+              </div>
+            </div>
+            <button class="att-del text-gray-400 hover:text-[#E13227] p-1">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          `;
+          card.querySelector('.voice-play').addEventListener('click', () => showToast('Playing voice memo...'));
+        }
+        card.querySelector('.att-del').addEventListener('click', () => {
+          state.attachments = state.attachments.filter(a => a.id !== att.id);
+          renderAttachments();
+        });
+        attachmentsContainer.appendChild(card);
+      });
+      lucide.createIcons();
+    }
+
+    function openSheet(name) {
+      closeAllSheets();
+      sheetBackdrop.classList.remove('hidden');
+      if (name === 'add') addSheet.classList.remove('hidden');
+      if (name === 'more') moreSheet.classList.remove('hidden');
+      if (name === 'category') categorySheet.classList.remove('hidden');
+    }
+
+    function closeAllSheets() {
+      sheetBackdrop.classList.add('hidden');
+      addSheet.classList.add('hidden');
+      moreSheet.classList.add('hidden');
+      categorySheet.classList.add('hidden');
+    }
+
+    function renderCategories() {
+      const container = document.getElementById('category-options');
+      container.innerHTML = '';
+      CATEGORIES.forEach(cat => {
+        const active = cat === state.category;
+        const btn = document.createElement('button');
+        btn.className = `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition ${active ? 'bg-[#1f1f1f] text-white font-medium' : 'text-gray-300 hover:bg-[#1a1a1a]'}`;
+        btn.innerHTML = `<span>${cat}</span>${active ? '<i data-lucide="check" class="w-4 h-4 text-[#E13227]"></i>' : ''}`;
+        btn.addEventListener('click', () => {
+          state.category = cat;
+          document.getElementById('category-label').textContent = cat;
+          closeAllSheets();
+        });
+        container.appendChild(btn);
+      });
+      lucide.createIcons();
+    }
+
+    function applyFormat(type) {
+      if (state.previewMode) togglePreview();
+      pushHistory();
+      const start = bodyEl.selectionStart;
+      const end = bodyEl.selectionEnd;
+      const val = bodyEl.value;
+      const selected = val.substring(start, end) || 'text';
+      let replacement = selected;
+
+      if (type === 'bold') replacement = `**${selected}**`;
+      else if (type === 'italic') replacement = `*${selected}*`;
+      else if (type === 'heading') replacement = `\n## ${selected}`;
+      else if (type === 'bullet') replacement = `\n- ${selected}`;
+      else if (type === 'code') replacement = `\`${selected}\``;
+      else if (type === 'quote') replacement = `\n> ${selected}`;
+
+      bodyEl.value = val.substring(0, start) + replacement + val.substring(end);
+      state.body = bodyEl.value;
+      bodyEl.focus();
+      updateWordCount();
+      updateEditedTime();
+    }
+
+    function togglePreview() {
+      state.previewMode = !state.previewMode;
+      const btn = document.getElementById('btn-preview-toggle');
+      const badge = document.getElementById('mode-badge');
+      if (state.previewMode) {
+        previewEl.innerHTML = renderMarkdown(state.body);
+        bodyEl.classList.add('hidden');
+        previewEl.classList.remove('hidden');
+        btn.classList.add('bg-[#E13227]', 'text-white');
+        badge.textContent = 'PREVIEW';
+      } else {
+        bodyEl.classList.remove('hidden');
+        previewEl.classList.add('hidden');
+        btn.classList.remove('bg-[#E13227]', 'text-white');
+        badge.textContent = 'TEXT';
+      }
+    }
+
+    function toggleReminder() {
+      state.reminder = !state.reminder;
+      btnReminder.classList.toggle('text-[#E13227]', state.reminder);
+      renderBadges();
+      showToast(state.reminder ? 'Reminder set' : 'Reminder removed');
+    }
+
+    function toggleSearch() {
+      const sb = document.getElementById('search-bar');
+      sb.classList.toggle('hidden');
+      if (!sb.classList.contains('hidden')) document.getElementById('search-input').focus();
+    }
+
+    // Top Bar & Editor Events
+    titleEl.addEventListener('input', (e) => {
+      state.title = e.target.value;
+      updateWordCount();
+      updateEditedTime();
+    });
+
+    let lastSavedBody = state.body;
+    bodyEl.addEventListener('input', (e) => {
+      if (Math.abs(e.target.value.length - lastSavedBody.length) > 4) {
+        pushHistory();
+        lastSavedBody = e.target.value;
+      }
+      state.body = e.target.value;
+      updateWordCount();
+      updateEditedTime();
+    });
+
+    btnUndo.addEventListener('click', () => {
+      if (state.undoStack.length > 0) {
+        state.redoStack.push(state.body);
+        state.body = state.undoStack.pop();
+        bodyEl.value = state.body;
+        updateUndoRedoButtons();
+        updateWordCount();
+      }
+    });
+
+    btnRedo.addEventListener('click', () => {
+      if (state.redoStack.length > 0) {
+        state.undoStack.push(state.body);
+        state.body = state.redoStack.pop();
+        bodyEl.value = state.body;
+        updateUndoRedoButtons();
+        updateWordCount();
+      }
+    });
+
+    btnPin.addEventListener('click', () => {
+      state.pinned = !state.pinned;
+      btnPin.classList.toggle('border-[#E13227]', state.pinned);
+      btnPin.classList.toggle('text-[#E13227]', state.pinned);
+      renderBadges();
+      showToast(state.pinned ? 'Note pinned' : 'Unpinned');
+    });
+
+    btnReminder.addEventListener('click', toggleReminder);
+    document.getElementById('btn-search').addEventListener('click', toggleSearch);
+
+    document.getElementById('btn-close-search').addEventListener('click', () => {
+      document.getElementById('search-bar').classList.add('hidden');
+      document.getElementById('search-input').value = '';
+      document.getElementById('search-count').textContent = '';
+    });
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) {
+        document.getElementById('search-count').textContent = '';
+        return;
+      }
+      const text = (state.title + ' ' + state.body).toLowerCase();
+      const matches = text.split(q).length - 1;
+      document.getElementById('search-count').textContent = `${matches} found`;
+    });
+
+    document.getElementById('btn-back').addEventListener('click', () => showToast('Saved to ' + state.category));
+    document.getElementById('btn-category').addEventListener('click', () => {
+      renderCategories();
+      openSheet('category');
+    });
+
+    // Formatting Toolbar Events
+    document.querySelectorAll('.fmt-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyFormat(btn.dataset.fmt));
+    });
+    document.getElementById('btn-preview-toggle').addEventListener('click', togglePreview);
+
+    function addChecklistItem() {
+      state.checklist.push({ id: Date.now(), text: '', done: false });
+      renderChecklist();
+      const inputs = checklistContainer.querySelectorAll('input');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    }
+
+    document.getElementById('btn-fmt-checklist').addEventListener('click', addChecklistItem);
+    document.getElementById('sheet-add-checklist').addEventListener('click', () => {
+      closeAllSheets();
+      addChecklistItem();
+    });
+
+    // 4 Buttons INSIDE Note Box Events
+    document.getElementById('btn-bottom-add').addEventListener('click', () => openSheet('add'));
+    btnBottomPalette.addEventListener('click', () => toggleBoxPanel('color'));
+    btnBottomFormat.addEventListener('click', () => toggleBoxPanel('format'));
+    document.getElementById('btn-bottom-more').addEventListener('click', () => openSheet('more'));
+    sheetBackdrop.addEventListener('click', closeAllSheets);
+
+    // Photo Upload
+    const photoInput = document.getElementById('photo-file-input');
+    document.getElementById('sheet-add-photo').addEventListener('click', () => photoInput.click());
+    photoInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        state.attachments.push({ id: Date.now(), type: 'photo', src: ev.target.result });
+        renderAttachments();
+        closeAllSheets();
+      };
+      reader.readAsDataURL(file);
+      photoInput.value = '';
+    });
+
+    // Sketch Canvas
+    const sketchModal = document.getElementById('sketch-modal');
+    const sketchCanvas = document.getElementById('sketch-canvas');
+    const ctx = sketchCanvas.getContext('2d');
+    let drawing = false;
+    let penColor = '#ffffff';
+
+    function initSketchCanvas() {
+      const rect = sketchCanvas.parentElement.getBoundingClientRect();
+      sketchCanvas.width = rect.width;
+      sketchCanvas.height = rect.height;
+      ctx.fillStyle = '#141414';
+      ctx.fillRect(0, 0, sketchCanvas.width, sketchCanvas.height);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3;
+    }
+
+    document.getElementById('sheet-add-sketch').addEventListener('click', () => {
+      closeAllSheets();
+      sketchModal.classList.remove('hidden');
+      initSketchCanvas();
+    });
+
+    function getPos(e) {
+      const rect = sketchCanvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+    sketchCanvas.addEventListener('pointerdown', (e) => {
+      drawing = true;
+      const pos = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.strokeStyle = penColor;
+    });
+    sketchCanvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const pos = getPos(e);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    });
+    window.addEventListener('pointerup', () => { drawing = false; });
+
+    document.querySelectorAll('.pen-color').forEach(btn => {
+      btn.addEventListener('click', () => {
+        penColor = btn.dataset.pen;
+        document.querySelectorAll('.pen-color').forEach(b => b.classList.remove('ring-2', 'ring-[#E13227]', 'ring-offset-2', 'ring-offset-[#161616]'));
+        btn.classList.add('ring-2', 'ring-[#E13227]', 'ring-offset-2', 'ring-offset-[#161616]');
+      });
+    });
+
+    document.getElementById('sketch-clear').addEventListener('click', initSketchCanvas);
+    document.getElementById('sketch-cancel').addEventListener('click', () => sketchModal.classList.add('hidden'));
+    document.getElementById('sketch-save').addEventListener('click', () => {
+      const dataUrl = sketchCanvas.toDataURL('image/png');
+      state.attachments.push({ id: Date.now(), type: 'sketch', src: dataUrl });
+      renderAttachments();
+      sketchModal.classList.add('hidden');
+      showToast('Sketch added');
+    });
+
+    // Voice Recorder
+    const voiceBar = document.getElementById('voice-recorder-bar');
+    const voiceTimer = document.getElementById('voice-timer');
+    let voiceInterval = null;
+    let voiceSeconds = 0;
+
+    document.getElementById('sheet-add-voice').addEventListener('click', () => {
+      closeAllSheets();
+      voiceSeconds = 0;
+      voiceTimer.textContent = '00:00';
+      voiceBar.classList.remove('hidden');
+      clearInterval(voiceInterval);
+      voiceInterval = setInterval(() => {
+        voiceSeconds++;
+        const mins = String(Math.floor(voiceSeconds / 60)).padStart(2, '0');
+        const secs = String(voiceSeconds % 60).padStart(2, '0');
+        voiceTimer.textContent = `${mins}:${secs}`;
+      }, 1000);
+    });
+
+    document.getElementById('voice-cancel').addEventListener('click', () => {
+      clearInterval(voiceInterval);
+      voiceBar.classList.add('hidden');
+    });
+    document.getElementById('voice-stop').addEventListener('click', () => {
+      clearInterval(voiceInterval);
+      voiceBar.classList.add('hidden');
+      state.attachments.push({ id: Date.now(), type: 'voice', duration: voiceTimer.textContent || '00:01' });
+      renderAttachments();
+      showToast('Voice memo added');
+    });
+
+    // More Sheet Actions
+    document.getElementById('more-reminder').addEventListener('click', () => {
+      closeAllSheets();
+      toggleReminder();
+    });
+
+    document.getElementById('more-find').addEventListener('click', () => {
+      closeAllSheets();
+      document.getElementById('search-bar').classList.remove('hidden');
+      document.getElementById('search-input').focus();
+    });
+
+    document.getElementById('more-copy').addEventListener('click', () => {
+      const fullText = `# ${state.title}\n\n${state.body}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(fullText).catch(() => {});
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = fullText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      closeAllSheets();
+      showToast('Note copied');
+    });
+
+    document.getElementById('more-export').addEventListener('click', () => {
+      const fullText = `# ${state.title}\n\n${state.body}`;
+      const blob = new Blob([fullText], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.title || 'note').toLowerCase().replace(/\s+/g, '-')}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      closeAllSheets();
+      showToast('Exported .md');
+    });
+
+    document.getElementById('more-labels').addEventListener('click', () => {
+      renderCategories();
+      openSheet('category');
+    });
+
+    document.getElementById('more-clear').addEventListener('click', () => {
+      pushHistory();
+      state.title = '';
+      state.body = '';
+      state.checklist = [];
+      state.attachments = [];
+      titleEl.value = '';
+      bodyEl.value = '';
+      renderChecklist();
+      renderAttachments();
+      updateWordCount();
+      closeAllSheets();
+      showToast('Note deleted');
+    });
+
+    document.getElementById('more-help').addEventListener('click', () => {
+      closeAllSheets();
+      helpModal.classList.remove('hidden');
+    });
+    document.getElementById('help-close').addEventListener('click', () => helpModal.classList.add('hidden'));
+
+    // Init
+    renderTheme();
+    renderChecklist();
+    renderAttachments();
+    renderBadges();
+    updateWordCount();
+    lucide.createIcons();
+  </script>
+</body>
+</html>

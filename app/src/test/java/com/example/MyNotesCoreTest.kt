@@ -340,4 +340,102 @@ class MyNotesCoreTest {
       db.close()
     }
   }
+
+  @Test
+  fun markdownFormatter_supportsWordToggleUnwrapMultiLineAndPrefixReplacement() {
+    // Word-at-cursor wrap & toggle unwrap
+    val wordBold = MarkdownFormatter.applyAction(
+      TextFieldValue("hello world", TextRange(3)),
+      MarkdownAction.BOLD
+    )
+    assertEquals("**hello** world", wordBold.text)
+
+    val wordUnbold = MarkdownFormatter.applyAction(
+      TextFieldValue("**hello** world", TextRange(4)),
+      MarkdownAction.BOLD
+    )
+    assertEquals("hello world", wordUnbold.text)
+
+    // Selected text unwrap (both inner & outer markers)
+    val unwrapInner = MarkdownFormatter.applyAction(
+      TextFieldValue("**alpha**", TextRange(0, 9)),
+      MarkdownAction.BOLD
+    )
+    assertEquals("alpha", unwrapInner.text)
+
+    val unwrapOuter = MarkdownFormatter.applyAction(
+      TextFieldValue("*alpha*", TextRange(1, 6)),
+      MarkdownAction.ITALIC
+    )
+    assertEquals("alpha", unwrapOuter.text)
+
+    // Double-tap empty marker cleanup
+    val emptyPair = MarkdownFormatter.applyAction(
+      TextFieldValue("text ", TextRange(5)),
+      MarkdownAction.BOLD
+    )
+    assertEquals("text ****", emptyPair.text)
+    val collapsedCleaned = MarkdownFormatter.applyAction(emptyPair, MarkdownAction.BOLD)
+    assertEquals("text ", collapsedCleaned.text)
+
+    // Multi-line bullet toggle & prefix replacement without stacking
+    val multiBullet = MarkdownFormatter.applyAction(
+      TextFieldValue("one\ntwo", TextRange(0, 7)),
+      MarkdownAction.BULLET
+    )
+    assertEquals("- one\n- two", multiBullet.text)
+
+    val switchToQuote = MarkdownFormatter.applyAction(multiBullet, MarkdownAction.QUOTE)
+    assertEquals("> one\n> two", switchToQuote.text)
+  }
+
+  @Test
+  fun notesRepository_duplicateNoteCopiesMediaIndependently() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db = Room.inMemoryDatabaseBuilder(context, MyNotesDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    val mediaDir = File(context.filesDir, "media").apply { mkdirs() }
+    val origPhoto = File(mediaDir, "orig_copy_test.jpg").apply { writeBytes(byteArrayOf(9, 8, 7, 6)) }
+    try {
+      val repo = NotesRepository(
+        context = context,
+        noteDao = db.noteDao(),
+        preferencesStore = PreferencesStore(context),
+        backupManager = BackupManager(context),
+      )
+
+      val source = NoteItem(
+        id = "src-1",
+        title = "Design Spec",
+        body = "Body text",
+        folder = "Work",
+        attachments = listOf(NoteAttachment("att-1", NoteAttachmentType.IMAGE, origPhoto.absolutePath)),
+        pinned = true,
+        reminderAtMillis = 1_900_000_000_000L,
+      )
+      repo.saveNote(source)
+
+      val copy = repo.duplicateNote(source)
+      assertNotEquals(source.id, copy.id)
+      assertEquals("Design Spec (Copy)", copy.title)
+      assertFalse(copy.pinned)
+      assertNull(copy.reminderAtMillis)
+      assertEquals(1, copy.attachments.size)
+      val copiedPath = copy.attachments.first().path
+      assertNotEquals(origPhoto.absolutePath, copiedPath)
+      assertTrue(File(copiedPath).exists())
+
+      // Deleting original permanently must not delete copy's media file
+      repo.deletePermanently(listOf(source))
+      assertFalse(origPhoto.exists())
+      assertTrue(File(copiedPath).exists())
+
+      repo.deletePermanently(listOf(copy))
+      assertFalse(File(copiedPath).exists())
+    } finally {
+      origPhoto.delete()
+      db.close()
+    }
+  }
 }

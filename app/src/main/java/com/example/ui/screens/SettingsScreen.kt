@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -62,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -1269,6 +1271,7 @@ private fun SetPinDialog(
           },
           singleLine = true,
           label = { Text("New PIN (4-6 digits)") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
           visualTransformation = PasswordVisualTransformation()
         )
         OutlinedTextField(
@@ -1281,6 +1284,7 @@ private fun SetPinDialog(
           },
           singleLine = true,
           label = { Text("Confirm PIN") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
           visualTransformation = PasswordVisualTransformation()
         )
         error?.let {

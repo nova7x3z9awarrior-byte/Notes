@@ -59,56 +59,185 @@ enum class MarkdownAction(val label: String) {
 
 object MarkdownFormatter {
 
+  private val knownLinePrefixes = listOf(
+    "- [x] ",
+    "- [X] ",
+    "- [ ] ",
+    "### ",
+    "## ",
+    "# ",
+    "- ",
+    "* ",
+    "> ",
+  )
+
   fun applyAction(value: TextFieldValue, action: MarkdownAction): TextFieldValue {
     val text = value.text
     val selStart = value.selection.min.coerceIn(0, text.length)
     val selEnd = value.selection.max.coerceIn(0, text.length)
 
     return when (action) {
-      MarkdownAction.BOLD -> wrapSelection(text, selStart, selEnd, "**", "**")
-      MarkdownAction.ITALIC -> wrapSelection(text, selStart, selEnd, "*", "*")
-      MarkdownAction.CODE -> wrapSelection(text, selStart, selEnd, "`", "`")
-      MarkdownAction.HEADING -> prefixCurrentLine(text, selStart, "# ")
-      MarkdownAction.BULLET -> prefixCurrentLine(text, selStart, "- ")
-      MarkdownAction.TASK -> prefixCurrentLine(text, selStart, "- [ ] ")
-      MarkdownAction.QUOTE -> prefixCurrentLine(text, selStart, "> ")
+      MarkdownAction.BOLD -> wrapOrToggleInline(text, selStart, selEnd, "**")
+      MarkdownAction.ITALIC -> wrapOrToggleInline(text, selStart, selEnd, "*")
+      MarkdownAction.CODE -> wrapOrToggleInline(text, selStart, selEnd, "`")
+      MarkdownAction.HEADING -> toggleLinePrefix(text, selStart, selEnd, "# ")
+      MarkdownAction.BULLET -> toggleLinePrefix(text, selStart, selEnd, "- ")
+      MarkdownAction.TASK -> toggleLinePrefix(text, selStart, selEnd, "- [ ] ")
+      MarkdownAction.QUOTE -> toggleLinePrefix(text, selStart, selEnd, "> ")
     }
   }
 
-  private fun wrapSelection(
+  private fun isWrappedWithMarker(text: String, start: Int, end: Int, marker: String): Boolean {
+    if (start < marker.length || end + marker.length > text.length) return false
+    val before = text.substring(start - marker.length, start)
+    val after = text.substring(end, end + marker.length)
+    if (before != marker || after != marker) return false
+    // Avoid confusing single '*' italic with '**' bold
+    if (marker == "*") {
+      val extraBefore = start - 2 >= 0 && text[start - 2] == '*'
+      val extraAfter = end + 1 < text.length && text[end + 1] == '*'
+      if (extraBefore && extraAfter) return false
+    }
+    return true
+  }
+
+  private fun wrapOrToggleInline(
     text: String,
     start: Int,
     end: Int,
-    prefix: String,
-    suffix: String,
+    marker: String,
   ): TextFieldValue {
-    val selected = text.substring(start, end)
-    val replacement = "$prefix$selected$suffix"
-    val updated = text.replaceRange(start, end, replacement)
-    val newSelection = if (selected.isEmpty()) {
-      TextRange(start + prefix.length)
-    } else {
-      TextRange(start + prefix.length, end + prefix.length)
+    // 1. Empty selection (cursor only)
+    if (start == end) {
+      // If user tapped twice on an empty marker pair (e.g., **|**), remove the empty pair
+      if (isWrappedWithMarker(text, start, end, marker)) {
+        val updated = text.removeRange(start - marker.length, end + marker.length)
+        return TextFieldValue(updated, TextRange(start - marker.length))
+      }
+
+      // If cursor is on or touching a word (not whitespace), wrap/toggle that word
+      val hasWordLeft = start > 0 && !text[start - 1].isWhitespace()
+      val hasWordRight = start < text.length && !text[start].isWhitespace()
+      if (hasWordLeft || hasWordRight) {
+        var wordStart = start
+        while (wordStart > 0 && !text[wordStart - 1].isWhitespace()) wordStart--
+        var wordEnd = start
+        while (wordEnd < text.length && !text[wordEnd].isWhitespace()) wordEnd++
+
+        val word = text.substring(wordStart, wordEnd)
+        if (word.length > marker.length * 2 && word.startsWith(marker) && word.endsWith(marker) &&
+          !(marker == "*" && word.startsWith("**") && word.endsWith("**"))
+        ) {
+          val inner = word.substring(marker.length, word.length - marker.length)
+          val updated = text.replaceRange(wordStart, wordEnd, inner)
+          return TextFieldValue(updated, TextRange(wordStart + inner.length))
+        }
+
+        val wrapped = "$marker$word$marker"
+        val updated = text.replaceRange(wordStart, wordEnd, wrapped)
+        return TextFieldValue(updated, TextRange(wordStart + wrapped.length))
+      }
+
+      // Otherwise insert marker pair with cursor inside
+      val updated = text.replaceRange(start, end, "$marker$marker")
+      return TextFieldValue(updated, TextRange(start + marker.length))
     }
-    return TextFieldValue(text = updated, selection = newSelection)
+
+    // 2. Selected text: unwrap if already wrapped either inside selection or just outside selection
+    val selected = text.substring(start, end)
+    val selectedSelfWrapped = selected.length >= marker.length * 2 &&
+      selected.startsWith(marker) &&
+      selected.endsWith(marker) &&
+      !(marker == "*" && selected.startsWith("**") && selected.endsWith("**"))
+
+    if (selectedSelfWrapped) {
+      val inner = selected.substring(marker.length, selected.length - marker.length)
+      val updated = text.replaceRange(start, end, inner)
+      return TextFieldValue(updated, TextRange(start, start + inner.length))
+    }
+
+    if (isWrappedWithMarker(text, start, end, marker)) {
+      val updated = text.removeRange(end, end + marker.length)
+        .removeRange(start - marker.length, start)
+      val newStart = start - marker.length
+      return TextFieldValue(updated, TextRange(newStart, newStart + selected.length))
+    }
+
+    // 3. Wrap selected text
+    val replacement = "$marker$selected$marker"
+    val updated = text.replaceRange(start, end, replacement)
+    return TextFieldValue(
+      text = updated,
+      selection = TextRange(start + marker.length, end + marker.length)
+    )
   }
 
-  private fun prefixCurrentLine(text: String, cursor: Int, prefix: String): TextFieldValue {
-    val lineStart = if (cursor <= 0) {
-      0
+  private fun findLineStart(text: String, pos: Int): Int {
+    if (pos <= 0 || text.isEmpty()) return 0
+    val searchFrom = (pos - 1).coerceIn(0, text.length - 1)
+    val nl = text.lastIndexOf('\n', startIndex = searchFrom)
+    return if (nl < 0) 0 else nl + 1
+  }
+
+  private fun toggleLinePrefix(
+    text: String,
+    selStart: Int,
+    selEnd: Int,
+    prefix: String,
+  ): TextFieldValue {
+    val firstLineStart = findLineStart(text, selStart)
+    val effectiveEnd = if (selEnd > selStart && selEnd > 0 && text[selEnd - 1] == '\n') {
+      selEnd - 1
     } else {
-      text.lastIndexOf('\n', startIndex = (cursor - 1).coerceAtMost(text.length - 1).coerceAtLeast(0))
-        .let { if (it < 0) 0 else it + 1 }
+      selEnd
     }
-    val existingLine = text.substring(lineStart, (lineStart + prefix.length).coerceAtMost(text.length))
-    return if (existingLine == prefix) {
-      val updated = text.removeRange(lineStart, lineStart + prefix.length)
-      val nextCursor = (cursor - prefix.length).coerceAtLeast(lineStart)
-      TextFieldValue(text = updated, selection = TextRange(nextCursor))
+    val lastLineEnd = text.indexOf('\n', startIndex = effectiveEnd.coerceAtMost(text.length)).let {
+      if (it < 0) text.length else it
+    }
+
+    val block = text.substring(firstLineStart, lastLineEnd)
+    val lines = block.split('\n')
+
+    // Single line or multi-line: toggle off if ALL lines already start with target prefix
+    val allHavePrefix = lines.all { line -> line.startsWith(prefix) }
+    var firstLineDelta = 0
+    var totalDelta = 0
+
+    val transformedLines = lines.mapIndexed { idx, line ->
+      val updatedLine = if (allHavePrefix) {
+        line.removePrefix(prefix)
+      } else {
+        val existingOther = knownLinePrefixes.firstOrNull { line.startsWith(it) }
+        if (existingOther != null) {
+          prefix + line.removePrefix(existingOther)
+        } else {
+          prefix + line
+        }
+      }
+      val delta = updatedLine.length - line.length
+      if (idx == 0) firstLineDelta = delta
+      totalDelta += delta
+      updatedLine
+    }
+
+    val updatedBlock = transformedLines.joinToString("\n")
+    val updatedText = text.substring(0, firstLineStart) + updatedBlock + text.substring(lastLineEnd)
+
+    val newStart = if (selStart == selEnd) {
+      (selStart + firstLineDelta).coerceIn(firstLineStart, updatedText.length)
     } else {
-      val updated = text.substring(0, lineStart) + prefix + text.substring(lineStart)
-      TextFieldValue(text = updated, selection = TextRange(cursor + prefix.length))
+      (selStart + firstLineDelta).coerceIn(firstLineStart, updatedText.length)
     }
+    val newEnd = if (selStart == selEnd) {
+      newStart
+    } else {
+      (selEnd + totalDelta).coerceIn(newStart, updatedText.length)
+    }
+
+    return TextFieldValue(
+      text = updatedText,
+      selection = TextRange(newStart, newEnd)
+    )
   }
 
   fun findMatchOffsets(renderedText: String, findQuery: String): List<Int> {
@@ -123,6 +252,28 @@ object MarkdownFormatter {
     return offsets
   }
 
+  /**
+   * Strips Markdown tokens (`**`, `*`, `` ` ``, `# `, `- `, `> `) for clean full-text search & snippets.
+   * Bounded efficiently for large notes.
+   */
+  fun toPlainText(rawText: String): String {
+    if (rawText.isEmpty()) return ""
+    val rich = RichTextEngine.fromMarkdown(rawText)
+    return rich.text
+      .replace(RichTextEngine.BULLET_PREFIX, "")
+      .replace(RichTextEngine.QUOTE_PREFIX, "")
+  }
+
+  /**
+   * Strips inline Markdown tokens (`**`, `*`, `` ` ``, `# `) while keeping clean visual bullets (`• `)
+   * and quote bars (`▎ `) for Home note card previews.
+   */
+  fun toCardPreviewText(rawText: String, maxChars: Int = 600): String {
+    if (rawText.isEmpty()) return ""
+    val slice = if (rawText.length > maxChars * 2) rawText.substring(0, maxChars * 2) else rawText
+    return RichTextEngine.fromMarkdown(slice).text
+  }
+
   fun renderMarkdownPreview(
     rawText: String,
     primaryColor: Color,
@@ -133,72 +284,96 @@ object MarkdownFormatter {
     activeMatchOffset: Int = -1,
   ): AnnotatedString {
     if (rawText.isEmpty()) return AnnotatedString("")
-    // Guard against huge notes stalling preview rendering
     val capped = if (rawText.length > 80_000) rawText.substring(0, 80_000) + "\n\n…" else rawText
 
     return buildAnnotatedString {
       val lines = capped.split('\n')
+      var inCodeBlock = false
+
       lines.forEachIndexed { lineIdx, rawLine ->
-        val lineStartInResult = length
-        when {
-          rawLine.startsWith("### ") -> {
-            val content = rawLine.removePrefix("### ")
-            pushStyle(SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = primaryColor))
-            appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-            pop()
-          }
-          rawLine.startsWith("## ") -> {
-            val content = rawLine.removePrefix("## ")
-            pushStyle(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = primaryColor))
-            appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-            pop()
-          }
-          rawLine.startsWith("# ") -> {
-            val content = rawLine.removePrefix("# ")
-            pushStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = primaryColor))
-            appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-            pop()
-          }
-          rawLine.startsWith("> ") -> {
-            val content = rawLine.removePrefix("> ")
-            pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
-            append("▎ ")
-            pop()
-            pushStyle(SpanStyle(color = secondaryColor, fontStyle = FontStyle.Italic))
-            appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
-            pop()
-          }
-          rawLine.startsWith("- [x] ", ignoreCase = true) -> {
-            val content = rawLine.substring(6)
-            pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
-            append("☑ ")
-            pop()
-            pushStyle(SpanStyle(color = secondaryColor, textDecoration = TextDecoration.LineThrough))
-            appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
-            pop()
-          }
-          rawLine.startsWith("- [ ] ") -> {
-            val content = rawLine.substring(6)
-            pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
-            append("☐ ")
-            pop()
-            appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-          }
-          rawLine.startsWith("- ") || rawLine.startsWith("* ") -> {
-            val content = rawLine.substring(2)
-            pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
-            append("• ")
-            pop()
-            appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
-          }
-          else -> {
-            appendInlineMarkdown(rawLine, primaryColor, accentColor, codeBgColor)
+        val trimmed = rawLine.trim()
+        if (trimmed.startsWith("```")) {
+          inCodeBlock = !inCodeBlock
+          if (lineIdx < lines.lastIndex) append('\n')
+          return@forEachIndexed
+        }
+
+        if (inCodeBlock) {
+          pushStyle(
+            SpanStyle(
+              fontFamily = FontFamily.Monospace,
+              background = codeBgColor,
+              color = accentColor,
+              fontSize = 13.sp
+            )
+          )
+          append(rawLine)
+          pop()
+        } else {
+          when {
+            trimmed == "---" || trimmed == "***" -> {
+              pushStyle(SpanStyle(color = secondaryColor.copy(alpha = 0.45f)))
+              append("────────────────────")
+              pop()
+            }
+            rawLine.startsWith("### ") -> {
+              val content = rawLine.removePrefix("### ")
+              pushStyle(SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = primaryColor))
+              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+              pop()
+            }
+            rawLine.startsWith("## ") -> {
+              val content = rawLine.removePrefix("## ")
+              pushStyle(SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = primaryColor))
+              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+              pop()
+            }
+            rawLine.startsWith("# ") -> {
+              val content = rawLine.removePrefix("# ")
+              pushStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = primaryColor))
+              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+              pop()
+            }
+            rawLine.startsWith("> ") -> {
+              val content = rawLine.removePrefix("> ")
+              pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
+              append("▎ ")
+              pop()
+              pushStyle(SpanStyle(color = secondaryColor, fontStyle = FontStyle.Italic))
+              appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
+              pop()
+            }
+            rawLine.startsWith("- [x] ", ignoreCase = true) -> {
+              val content = rawLine.substring(6)
+              pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
+              append("☑ ")
+              pop()
+              pushStyle(SpanStyle(color = secondaryColor, textDecoration = TextDecoration.LineThrough))
+              appendInlineMarkdown(content, secondaryColor, accentColor, codeBgColor)
+              pop()
+            }
+            rawLine.startsWith("- [ ] ") -> {
+              val content = rawLine.substring(6)
+              pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
+              append("☐ ")
+              pop()
+              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+            }
+            rawLine.startsWith("- ") || rawLine.startsWith("* ") -> {
+              val content = rawLine.substring(2)
+              pushStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Bold))
+              append("• ")
+              pop()
+              appendInlineMarkdown(content, primaryColor, accentColor, codeBgColor)
+            }
+            else -> {
+              appendInlineMarkdown(rawLine, primaryColor, accentColor, codeBgColor)
+            }
           }
         }
         if (lineIdx < lines.lastIndex) {
           append('\n')
         }
-        if (lineStartInResult < 0) Unit
       }
 
       if (findQuery.isNotBlank()) {
@@ -250,6 +425,18 @@ object MarkdownFormatter {
     var i = 0
     while (i < text.length) {
       when {
+        text.startsWith("***", i) -> {
+          val end = text.indexOf("***", i + 3)
+          if (end > i + 3) {
+            pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, color = baseColor))
+            append(text.substring(i + 3, end))
+            pop()
+            i = end + 3
+          } else {
+            append("***")
+            i += 3
+          }
+        }
         text.startsWith("**", i) -> {
           val end = text.indexOf("**", i + 2)
           if (end > i + 2) {
@@ -275,7 +462,7 @@ object MarkdownFormatter {
           }
         }
         text[i] == '*' -> {
-          val end = text.indexOf('*', i + 1)
+          val end = findClosingSingleAsterisk(text, i + 1)
           if (end > i + 1) {
             pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = baseColor))
             append(text.substring(i + 1, end))
@@ -312,6 +499,19 @@ object MarkdownFormatter {
       }
     }
   }
+
+  private fun findClosingSingleAsterisk(text: String, startFrom: Int): Int {
+    var idx = startFrom
+    while (idx < text.length) {
+      if (text[idx] == '*') {
+        val isDouble = idx + 1 < text.length && text[idx + 1] == '*'
+        val prevStar = idx > 0 && text[idx - 1] == '*'
+        if (!isDouble && !prevStar) return idx
+      }
+      idx++
+    }
+    return -1
+  }
 }
 
 @Composable
@@ -320,22 +520,29 @@ fun MarkdownToolbar(
   readOnly: Boolean,
   onTogglePreview: () -> Unit,
   onAction: (MarkdownAction) -> Unit,
+  activeActions: Set<MarkdownAction> = emptySet(),
+  onAddChecklistItem: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalBentoColors.current
   val haptics = LocalHapticFeedback.current
+  val editorCrimson = Color(0xFFE13227)
+  val panelBg = if (colors.isDark) Color(0xFF1A1A1C) else Color(0xFFF3F3F6)
+  val panelBorder = if (colors.isDark) Color(0xFF2A2A2D) else Color(0xFFE2E2E8)
+  val chipBg = if (colors.isDark) Color(0xFF222225) else Color(0xFFE9E9EE)
+  val previewIdleBg = if (colors.isDark) Color(0xFF252528) else Color(0xFFE4E4EA)
 
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = colors.cardSurface,
-    border = BorderStroke(1.dp, colors.borderSubtle),
+    color = panelBg,
+    border = BorderStroke(1.dp, panelBorder),
     modifier = modifier.fillMaxWidth()
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 8.dp, vertical = 6.dp),
+        .padding(horizontal = 6.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
@@ -344,10 +551,10 @@ fun MarkdownToolbar(
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onTogglePreview()
         },
-        shape = CircleShape,
-        color = if (isPreviewMode) colors.accent else colors.subtleFill,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isPreviewMode) editorCrimson else previewIdleBg,
         modifier = Modifier
-          .defaultMinSize(minHeight = 34.dp)
+          .defaultMinSize(minHeight = 32.dp)
           .testTag("markdown_preview_toggle")
       ) {
         Row(
@@ -363,38 +570,57 @@ fun MarkdownToolbar(
           )
           Text(
             text = if (isPreviewMode) "Edit" else "Preview",
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             color = if (isPreviewMode) Color.White else colors.textPrimary
           )
         }
       }
 
-      if (!readOnly && !isPreviewMode) {
-        val buttons = listOf(
+      if (!readOnly) {
+        val fmtButtons = listOf(
           Triple(MarkdownAction.BOLD, Icons.Filled.FormatBold, "Bold"),
           Triple(MarkdownAction.ITALIC, Icons.Filled.FormatItalic, "Italic"),
           Triple(MarkdownAction.HEADING, Icons.Filled.Title, "Heading"),
           Triple(MarkdownAction.BULLET, Icons.Filled.FormatListBulleted, "Bullet"),
-          Triple(MarkdownAction.TASK, Icons.Filled.CheckBox, "Task"),
+          Triple(MarkdownAction.TASK, Icons.Filled.CheckBox, "Checklist"),
           Triple(MarkdownAction.CODE, Icons.Filled.Code, "Code"),
           Triple(MarkdownAction.QUOTE, Icons.Filled.FormatQuote, "Quote"),
         )
-        buttons.forEach { (action, icon, desc) ->
+        fmtButtons.forEach { (action, icon, desc) ->
+          val tag = if (action == MarkdownAction.TASK && onAddChecklistItem != null) {
+            "md_checklist"
+          } else {
+            "md_${action.name.lowercase()}"
+          }
           MarkdownToolChip(
             icon = icon,
             contentDescription = desc,
+            active = action in activeActions,
+            activeBg = editorCrimson,
+            chipBg = chipBg,
+            textLabel = when (action) {
+              MarkdownAction.BOLD -> "B"
+              MarkdownAction.ITALIC -> "I"
+              MarkdownAction.HEADING -> "T"
+              else -> null
+            },
+            isItalicLabel = action == MarkdownAction.ITALIC,
             onClick = {
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onAction(action)
+              if (action == MarkdownAction.TASK && onAddChecklistItem != null) {
+                onAddChecklistItem()
+              } else {
+                onAction(action)
+              }
             },
-            tag = "md_${action.name.lowercase()}"
+            tag = tag
           )
         }
       } else {
         Box(modifier = Modifier.padding(horizontal = 6.dp)) {
           Text(
-            text = if (isPreviewMode) "Markdown preview active" else "Read-only",
+            text = "Read-only",
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 11.sp,
             color = colors.textSecondary
@@ -409,25 +635,42 @@ fun MarkdownToolbar(
 private fun MarkdownToolChip(
   icon: ImageVector,
   contentDescription: String,
+  active: Boolean,
+  activeBg: Color,
+  chipBg: Color,
+  textLabel: String?,
+  isItalicLabel: Boolean,
   onClick: () -> Unit,
   tag: String,
 ) {
   val colors = LocalBentoColors.current
+  val contentTint = if (active) Color.White else colors.textPrimary
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(10.dp),
-    color = colors.subtleFill,
+    shape = RoundedCornerShape(12.dp),
+    color = if (active) activeBg else chipBg,
     modifier = Modifier
-      .size(34.dp)
+      .size(32.dp)
       .testTag(tag)
   ) {
     Box(contentAlignment = Alignment.Center) {
-      Icon(
-        imageVector = icon,
-        contentDescription = contentDescription,
-        tint = colors.textPrimary,
-        modifier = Modifier.size(16.dp)
-      )
+      if (textLabel != null) {
+        Text(
+          text = textLabel,
+          fontSize = 13.sp,
+          fontWeight = if (isItalicLabel) FontWeight.Medium else FontWeight.Bold,
+          fontStyle = if (isItalicLabel) FontStyle.Italic else FontStyle.Normal,
+          fontFamily = if (isItalicLabel) FontFamily.Serif else FontFamily.Default,
+          color = contentTint
+        )
+      } else {
+        Icon(
+          imageVector = icon,
+          contentDescription = contentDescription,
+          tint = contentTint,
+          modifier = Modifier.size(15.dp)
+        )
+      }
     }
   }
 }

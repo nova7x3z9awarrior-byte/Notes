@@ -43,12 +43,12 @@ enum class NoteColorTag(
   val lightSurfaceHex: Long,
   val dotHex: Long,
 ) {
-  DEFAULT("default", "Default", 0xFF1A1A1D, 0xFFFFFFFF, 0xFFD2D2CD),
-  CORAL("coral", "Coral", 0xFF2B1917, 0xFFFFEFEA, 0xFFFF4514),
-  SAND("sand", "Sand", 0xFF272218, 0xFFFCF6E8, 0xFFE5A93B),
-  MINT("mint", "Mint", 0xFF16251E, 0xFFEDF8F2, 0xFF34C77B),
-  COBALT("cobalt", "Cobalt", 0xFF17202D, 0xFFEEF4FC, 0xFF4B8BFF),
-  DUSK("dusk", "Dusk", 0xFF231B2B, 0xFFF5EFFC, 0xFFA66BFF);
+  DEFAULT("default", "Default", 0xFF141414, 0xFFFFFFFF, 0xFFD4D4D8),
+  CORAL("coral", "Crimson", 0xFF221313, 0xFFFFEFEA, 0xFFF94F2E),
+  SAND("sand", "Amber", 0xFF211C10, 0xFFFCF6E8, 0xFFEAB308),
+  MINT("mint", "Emerald", 0xFF102117, 0xFFEDF8F2, 0xFF22C55E),
+  COBALT("cobalt", "Cobalt", 0xFF121B29, 0xFFEEF4FC, 0xFF3B82F6),
+  DUSK("dusk", "Violet", 0xFF1D1426, 0xFFF5EFFC, 0xFFA855F7);
 
   fun surfaceColor(isDark: Boolean): Color = Color(if (isDark) darkSurfaceHex else lightSurfaceHex)
   fun dotColor(): Color = Color(dotHex)

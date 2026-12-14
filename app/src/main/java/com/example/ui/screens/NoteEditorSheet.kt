@@ -9,13 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,29 +41,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -71,8 +64,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,31 +76,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import com.example.data.model.AppThemeStyle
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.model.ChecklistItem
 import com.example.data.model.EditorTextSize
 import com.example.data.model.FolderItem
@@ -117,20 +112,27 @@ import com.example.data.model.NoteItem
 import com.example.data.model.NoteMode
 import com.example.data.model.WordCounter
 import com.example.notifications.ReminderScheduler
+import com.example.ui.components.EditorHelpModal
+import com.example.ui.components.EditorInsertBlockSheet
+import com.example.ui.components.EditorLabelsSheet
+import com.example.ui.components.EditorMoreOptionsSheet
+import com.example.ui.components.FullScreenSketchModal
+import com.example.ui.components.MarkdownAction
 import com.example.ui.components.MarkdownFormatter
 import com.example.ui.components.MarkdownToolbar
-import com.example.ui.components.NoteAttachmentActionStrip
-import com.example.ui.components.NoteAttachmentsPanel
 import com.example.ui.components.ReminderPickerDialog
+import com.example.ui.components.RichInlineSpan
+import com.example.ui.components.RichInlineStyle
+import com.example.ui.components.RichTextDocument
+import com.example.ui.components.RichTextEngine
+import com.example.ui.components.RichTextVisualTransformation
+import com.example.ui.components.VoiceMemoAttachmentCard
+import com.example.ui.components.VoiceRecorderBar
 import com.example.ui.components.formatReminderLabel
 import com.example.ui.components.stretchOverscroll
-import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalAppThemeStyle
 import com.example.ui.theme.LocalBentoColors
-import com.example.ui.theme.LocalMobileBentoColors
-import com.example.ui.theme.RoseAccent
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
@@ -139,6 +141,47 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val EditorCrimson = Color(0xFFE13227)
+
+private enum class EditorBoxPanel { COLOR, FORMAT }
+private enum class EditorOverlaySheet { ADD, MORE, CATEGORY }
+
+private data class RichUndoSnapshot(
+  val value: TextFieldValue,
+  val document: RichTextDocument,
+  val activeStyles: Set<RichInlineStyle>,
+)
+
+private data class NoteEditorSnapshot(
+  val title: String,
+  val bodyText: String,
+  val inlineSpans: List<RichInlineSpan>,
+  val headingLevels: Map<Int, Int>,
+  val folder: String,
+  val pinned: Boolean,
+  val locked: Boolean,
+  val colorTag: NoteColorTag,
+  val reminderAtMillis: Long?,
+  val attachments: List<NoteAttachment>,
+  val checklist: List<ChecklistItem>,
+) {
+  companion object {
+    fun from(note: NoteItem, initialDoc: RichTextDocument): NoteEditorSnapshot = NoteEditorSnapshot(
+      title = note.title,
+      bodyText = initialDoc.text,
+      inlineSpans = initialDoc.inlineSpans,
+      headingLevels = initialDoc.headingLevels,
+      folder = note.folder,
+      pinned = note.pinned,
+      locked = note.locked,
+      colorTag = note.colorTag,
+      reminderAtMillis = note.reminderAtMillis,
+      attachments = note.resolvedAttachments(),
+      checklist = note.checklist.filter { it.text.isNotBlank() }
+    )
+  }
+}
 
 @Composable
 fun NoteEditorSheet(
@@ -150,6 +193,8 @@ fun NoteEditorSheet(
   onLaunchingSystemPicker: () -> Unit = {},
   onSaveAndAutoSync: (NoteItem, showToast: Boolean) -> Unit,
   onClose: () -> Unit,
+  onDuplicateNote: (NoteItem) -> Unit = {},
+  onCreateFolder: (String) -> Unit = {},
   onMoveToTrash: (NoteItem) -> Unit,
   onArchiveToggle: (NoteItem) -> Unit,
   onRestoreFromTrash: (NoteItem) -> Unit,
@@ -160,23 +205,38 @@ fun NoteEditorSheet(
   onShowToast: (String) -> Unit = {},
 ) {
   val colors = LocalBentoColors.current
-  val themeStyle = LocalAppThemeStyle.current
-  val mbColors = LocalMobileBentoColors.current
-  val isMobileBento = themeStyle == AppThemeStyle.MOBILE_BENTO
-  val destructiveColor = if (isMobileBento) RoseAccent else colors.accent
+  val isDark = colors.isDark
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
 
+  // Pitch-dark HTML palette (with clean light mode counterpart)
+  val shellBg = if (isDark) Color(0xFF0B0B0B) else Color(0xFFF6F6F8)
+  val pillBg = if (isDark) Color(0xFF161616) else Color.White
+  val pillBorder = if (isDark) Color(0xFF262626) else Color(0xFFE2E2E8)
+  val panelInnerBg = if (isDark) Color(0xFF1A1A1C) else Color(0xFFF3F3F6)
+  val panelInnerBorder = if (isDark) Color(0xFF2A2A2D) else Color(0xFFE2E2E8)
+  val circleBtnBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF1F1F5)
+  val circleBtnBorder = if (isDark) Color(0xFF2B2B2E) else Color(0xFFDFDFE6)
+  val subtleDivider = if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFE5E5EA)
+  val textPrimary = if (isDark) Color(0xFFF3F4F6) else Color(0xFF141416)
+  val textBody = if (isDark) Color(0xFFE4E4E7) else Color(0xFF1F1F24)
+  val textMuted = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B6B73)
+  val placeholderCol = if (isDark) Color(0xFF52525B) else Color(0xFF9E9EA8)
+
+  val initialRichDoc = remember(initialNote.id) { RichTextEngine.fromMarkdown(initialNote.body) }
   var title by remember(initialNote.id) { mutableStateOf(initialNote.title) }
+  var richDoc by remember(initialNote.id) { mutableStateOf(initialRichDoc) }
   var bodyValue by remember(initialNote.id) {
-    mutableStateOf(TextFieldValue(initialNote.body, TextRange(initialNote.body.length)))
+    mutableStateOf(TextFieldValue(initialRichDoc.text, TextRange(initialRichDoc.text.length)))
   }
+  var activeTypingStyles by remember(initialNote.id) { mutableStateOf(emptySet<RichInlineStyle>()) }
   var folder by remember(initialNote.id) { mutableStateOf(initialNote.folder) }
   var pinned by remember(initialNote.id) { mutableStateOf(initialNote.pinned) }
   var locked by remember(initialNote.id) { mutableStateOf(initialNote.locked) }
   var colorTag by remember(initialNote.id) { mutableStateOf(initialNote.colorTag) }
   var reminderAtMillis by remember(initialNote.id) { mutableStateOf(initialNote.reminderAtMillis) }
+  var lastEditedMillis by remember(initialNote.id) { mutableLongStateOf(initialNote.updatedAtMillis) }
 
   var lastObservedLiveReminder by remember(initialNote.id) { mutableStateOf(liveReminderAtMillis) }
   LaunchedEffect(liveReminderAtMillis) {
@@ -190,62 +250,81 @@ fun NoteEditorSheet(
   val attachments = remember(initialNote.id) {
     mutableStateListOf<NoteAttachment>().apply { addAll(initialResolvedAttachments) }
   }
-  var checklistVisible by remember(initialNote.id) {
-    mutableStateOf(initialNote.mode == NoteMode.LIST || initialNote.checklist.isNotEmpty())
-  }
-  val draftSketchIds = remember(initialNote.id) {
-    mutableStateListOf<String>().apply {
-      if (!initialNote.trashed && initialNote.mode == NoteMode.DRAWING &&
-        initialResolvedAttachments.none { it.type == NoteAttachmentType.DRAWING }
-      ) {
-        add("att_${UUID.randomUUID()}")
-      }
-    }
-  }
-  val draftAudioIds = remember(initialNote.id) {
-    mutableStateListOf<String>().apply {
-      if (!initialNote.trashed && initialNote.mode == NoteMode.AUDIO &&
-        initialResolvedAttachments.none { it.type == NoteAttachmentType.AUDIO }
-      ) {
-        add("att_${UUID.randomUUID()}")
-      }
-    }
-  }
   val checklist = remember(initialNote.id) {
     mutableStateListOf<ChecklistItem>().apply { addAll(initialNote.checklist) }
   }
 
-  // Debounced / chunked Undo & Redo stacks preserving cursor selection
-  val undoStack = remember(initialNote.id) { mutableStateListOf<TextFieldValue>() }
-  val redoStack = remember(initialNote.id) { mutableStateListOf<TextFieldValue>() }
+  var lastSyncedSnapshot by remember(initialNote.id) {
+    mutableStateOf(NoteEditorSnapshot.from(initialNote, initialRichDoc))
+  }
+
+  // Undo & Redo stacks preserving cursor selection and rich formatting spans
+  val undoStack = remember(initialNote.id) { mutableStateListOf<RichUndoSnapshot>() }
+  val redoStack = remember(initialNote.id) { mutableStateListOf<RichUndoSnapshot>() }
   var lastUndoCheckpoint by remember(initialNote.id) {
-    mutableStateOf(TextFieldValue(initialNote.body, TextRange(initialNote.body.length)))
+    mutableStateOf(
+      RichUndoSnapshot(
+        value = TextFieldValue(initialRichDoc.text, TextRange(initialRichDoc.text.length)),
+        document = initialRichDoc,
+        activeStyles = emptySet()
+      )
+    )
   }
 
   var readOnlyMode by remember(initialNote.id) { mutableStateOf(initialNote.trashed) }
   val isEffectivelyReadOnly = readOnlyMode || initialNote.trashed
-  var markdownPreviewMode by remember { mutableStateOf(false) }
-  var showFindBar by remember { mutableStateOf(false) }
-  var findQuery by remember { mutableStateOf("") }
-  var activeMatchIndex by remember { mutableIntStateOf(0) }
-  var showFolderMenu by remember { mutableStateOf(false) }
-  var showMoreMenu by remember { mutableStateOf(false) }
-  var showDeleteConfirm by remember { mutableStateOf(false) }
-  var showReminderDialog by remember { mutableStateOf(false) }
-  var newItemText by remember { mutableStateOf("") }
-  var showCheckedItems by remember { mutableStateOf(true) }
+  var markdownPreviewMode by remember(initialNote.id) { mutableStateOf(false) }
+
+  var activeBoxPanel by remember(initialNote.id) { mutableStateOf<EditorBoxPanel?>(null) }
+  var activeOverlaySheet by remember(initialNote.id) { mutableStateOf<EditorOverlaySheet?>(null) }
+  var showHelpModal by remember(initialNote.id) { mutableStateOf(false) }
+  var showFindBar by remember(initialNote.id) { mutableStateOf(false) }
+  var findQuery by remember(initialNote.id) { mutableStateOf("") }
+  var activeMatchIndex by remember(initialNote.id) { mutableIntStateOf(0) }
+  var showDeleteConfirm by remember(initialNote.id) { mutableStateOf(false) }
+  var showReminderDialog by remember(initialNote.id) { mutableStateOf(false) }
+  var previewImagePath by remember(initialNote.id) { mutableStateOf<String?>(null) }
+
+  var showSketchModal by remember(initialNote.id) {
+    mutableStateOf(
+      !initialNote.trashed &&
+        initialNote.mode == NoteMode.DRAWING &&
+        initialResolvedAttachments.none { it.type == NoteAttachmentType.DRAWING }
+    )
+  }
+  var editingSketchAttachmentId by remember(initialNote.id) { mutableStateOf<String?>(null) }
+  var sketchRenderVersion by remember(initialNote.id) { mutableIntStateOf(0) }
+
+  var showVoiceRecorder by remember(initialNote.id) {
+    mutableStateOf(
+      !initialNote.trashed &&
+        initialNote.mode == NoteMode.AUDIO &&
+        initialResolvedAttachments.none { it.type == NoteAttachmentType.AUDIO }
+    )
+  }
+
+  var pendingChecklistFocusId by remember(initialNote.id) { mutableStateOf<String?>(null) }
+  val bodyFocusRequester = remember { FocusRequester() }
+  var bodyFocusTrigger by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(bodyFocusTrigger) {
+    if (bodyFocusTrigger > 0 && !markdownPreviewMode && !isEffectivelyReadOnly) {
+      delay(40L)
+      runCatching { bodyFocusRequester.requestFocus() }
+    }
+  }
 
   val editorScrollState = rememberScrollState()
   var bodyLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
   var previewLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
   var bodyContainerTopPx by remember { mutableFloatStateOf(0f) }
 
-  // Offload word count calculation on large notes (>15k chars) to keep typing responsive
+  // Word counting (offloaded on large notes)
   val checklistWords = remember(checklist.toList()) {
     WordCounter.countChecklistWords(checklist)
   }
   var bodyWordCount by remember(initialNote.id) {
-    mutableIntStateOf(WordCounter.countWords(initialNote.body))
+    mutableIntStateOf(WordCounter.countWords(initialRichDoc.text))
   }
   LaunchedEffect(bodyValue.text) {
     val txt = bodyValue.text
@@ -259,44 +338,47 @@ fun NoteEditorSheet(
   val currentWordCount = bodyWordCount + checklistWords
 
   // Debounced undo checkpointing after typing pause
-  LaunchedEffect(bodyValue.text) {
-    val current = bodyValue
-    if (current.text != lastUndoCheckpoint.text) {
+  LaunchedEffect(richDoc) {
+    val currentDoc = richDoc
+    val currentVal = bodyValue
+    val currentStyles = activeTypingStyles
+    if (currentDoc != lastUndoCheckpoint.document) {
       delay(450L)
-      if (bodyValue.text == current.text && current.text != lastUndoCheckpoint.text) {
-        val maxSnapshots = if (current.text.length > 100_000) 10 else 25
+      if (richDoc == currentDoc && currentDoc != lastUndoCheckpoint.document) {
+        val maxSnapshots = if (currentDoc.text.length > 100_000) 10 else 25
         if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
         undoStack.add(lastUndoCheckpoint)
-        lastUndoCheckpoint = current
+        lastUndoCheckpoint = RichUndoSnapshot(currentVal, currentDoc, currentStyles)
       }
     }
   }
 
   val isPreviewRendered = markdownPreviewMode || isEffectivelyReadOnly
 
-  // Build Markdown preview AnnotatedString (unhighlighted base first so Find offsets match rendered characters)
+  val previewMarkdownSource = remember(isPreviewRendered, richDoc) {
+    if (!isPreviewRendered || richDoc.text.isBlank()) "" else RichTextEngine.toMarkdown(richDoc)
+  }
+
   val basePreviewAnnotated = remember(
     isPreviewRendered,
-    bodyValue.text,
-    colors.textPrimary,
-    colors.textSecondary,
-    colors.accent,
-    colors.subtleFill,
+    previewMarkdownSource,
+    textPrimary,
+    textMuted,
+    circleBtnBg,
   ) {
-    if (!isPreviewRendered || bodyValue.text.isBlank()) {
+    if (!isPreviewRendered || previewMarkdownSource.isBlank()) {
       AnnotatedString("")
     } else {
       MarkdownFormatter.renderMarkdownPreview(
-        rawText = bodyValue.text,
-        primaryColor = colors.textPrimary,
-        secondaryColor = colors.textSecondary,
-        accentColor = colors.accent,
-        codeBgColor = colors.subtleFill
+        rawText = previewMarkdownSource,
+        primaryColor = textPrimary,
+        secondaryColor = textMuted,
+        accentColor = EditorCrimson,
+        codeBgColor = circleBtnBg
       )
     }
   }
 
-  // Offload Find match scanning for smooth scrolling on 100k-word notes & Markdown preview
   var matchIndices by remember(initialNote.id) { mutableStateOf<List<Int>>(emptyList()) }
   LaunchedEffect(bodyValue.text, basePreviewAnnotated.text, findQuery, showFindBar, isPreviewRendered) {
     if (!showFindBar || findQuery.isBlank()) {
@@ -316,7 +398,6 @@ fun NoteEditorSheet(
 
   val activeMatchOffset = matchIndices.getOrNull(activeMatchIndex) ?: -1
 
-  // Scroll editor automatically when navigating Find Previous/Next arrows in both Edit and Preview modes
   LaunchedEffect(activeMatchIndex, matchIndices, showFindBar, isPreviewRendered) {
     if (!showFindBar || findQuery.isBlank() || activeMatchOffset < 0) return@LaunchedEffect
     val layout = if (isPreviewRendered) previewLayoutResult else bodyLayoutResult
@@ -327,21 +408,36 @@ fun NoteEditorSheet(
     editorScrollState.animateScrollTo(targetScrollPx)
   }
 
+  fun currentSnapshot(): NoteEditorSnapshot = NoteEditorSnapshot(
+    title = title,
+    bodyText = richDoc.text,
+    inlineSpans = richDoc.inlineSpans,
+    headingLevels = richDoc.headingLevels,
+    folder = folder,
+    pinned = pinned,
+    locked = locked,
+    colorTag = colorTag,
+    reminderAtMillis = reminderAtMillis,
+    attachments = attachments.toList(),
+    checklist = checklist.filter { it.text.isNotBlank() }
+  )
+
   fun resolveEffectiveMode(): NoteMode {
     if (attachments.any { it.type == NoteAttachmentType.IMAGE }) return NoteMode.IMAGE
     if (attachments.any { it.type == NoteAttachmentType.DRAWING }) return NoteMode.DRAWING
     if (attachments.any { it.type == NoteAttachmentType.AUDIO }) return NoteMode.AUDIO
-    if (checklist.any { it.text.isNotBlank() }) return NoteMode.LIST
-    return if (initialNote.mode == NoteMode.LIST && checklistVisible) NoteMode.LIST else NoteMode.TEXT
+    if (checklist.any { it.text.isNotBlank() } || checklist.isNotEmpty()) return NoteMode.LIST
+    return NoteMode.TEXT
   }
 
   fun buildCurrentNote(): NoteItem {
     val currentAttachments = attachments.toList()
     val firstMedia = currentAttachments.firstOrNull()?.path
     val audioDur = currentAttachments.firstOrNull { it.type == NoteAttachmentType.AUDIO }?.durationSec ?: 0
+    val serializedMarkdown = RichTextEngine.toMarkdown(richDoc)
     return initialNote.copy(
       title = title,
-      body = bodyValue.text,
+      body = serializedMarkdown,
       folder = folder,
       mode = resolveEffectiveMode(),
       pinned = pinned,
@@ -357,21 +453,35 @@ fun NoteEditorSheet(
     )
   }
 
-  fun saveAndClose() {
-    if (!initialNote.trashed) {
-      onSaveAndAutoSync(buildCurrentNote(), true)
+  fun saveIfDirty(showToast: Boolean) {
+    if (initialNote.trashed) return
+    val snap = currentSnapshot()
+    if (snap != lastSyncedSnapshot) {
+      val built = buildCurrentNote()
+      lastSyncedSnapshot = snap
+      lastEditedMillis = built.updatedAtMillis
+      onSaveAndAutoSync(built, showToast)
     }
+  }
+
+  fun saveAndClose() {
+    saveIfDirty(showToast = true)
     onClose()
   }
 
-  BackHandler {
+  BackHandler(
+    enabled = !showSketchModal &&
+      activeOverlaySheet == null &&
+      !showHelpModal &&
+      previewImagePath == null
+  ) {
     saveAndClose()
   }
 
-  // Debounced auto-save after 800ms of inactivity (skip trashed read-only notes)
+  // Debounced auto-save ONLY when user actually changed content/metadata
   LaunchedEffect(
     title,
-    bodyValue.text,
+    richDoc,
     folder,
     pinned,
     locked,
@@ -381,8 +491,15 @@ fun NoteEditorSheet(
     checklist.toList()
   ) {
     if (initialNote.trashed) return@LaunchedEffect
+    val snap = currentSnapshot()
+    if (snap == lastSyncedSnapshot) return@LaunchedEffect
     delay(800L)
-    onSaveAndAutoSync(buildCurrentNote(), false)
+    if (currentSnapshot() != lastSyncedSnapshot) {
+      val built = buildCurrentNote()
+      lastSyncedSnapshot = currentSnapshot()
+      lastEditedMillis = built.updatedAtMillis
+      onSaveAndAutoSync(built, false)
+    }
   }
 
   val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -427,11 +544,45 @@ fun NoteEditorSheet(
     }
   }
 
+  fun addChecklistItemAndFocus() {
+    if (isEffectivelyReadOnly) return
+    val newId = "item_${UUID.randomUUID()}"
+    checklist.add(ChecklistItem(newId, "", false))
+    pendingChecklistFocusId = newId
+    lastEditedMillis = System.currentTimeMillis()
+  }
+
+  fun applyMarkdownFormatting(action: MarkdownAction) {
+    if (isEffectivelyReadOnly) return
+    if (markdownPreviewMode) {
+      markdownPreviewMode = false
+    }
+    val result = RichTextEngine.applyAction(
+      currentDoc = richDoc,
+      currentValue = bodyValue,
+      activeTypingStyles = activeTypingStyles,
+      action = action
+    )
+    if (result.document != richDoc) {
+      val maxSnapshots = if (result.document.text.length > 100_000) 10 else 25
+      if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
+      undoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
+      redoStack.clear()
+      val nextSnapshot = RichUndoSnapshot(result.value, result.document, result.activeTypingStyles)
+      lastUndoCheckpoint = nextSnapshot
+      lastEditedMillis = System.currentTimeMillis()
+    }
+    richDoc = result.document
+    bodyValue = result.value
+    activeTypingStyles = result.activeTypingStyles
+    bodyFocusTrigger++
+  }
+
   fun shareNoteWithAttachments() {
     val shareBody = buildString {
       if (title.isNotBlank()) appendLine(title)
       if (checklist.isNotEmpty()) {
-        checklist.forEach { item ->
+        checklist.filter { it.text.isNotBlank() }.forEach { item ->
           appendLine("${if (item.done) "[x]" else "[ ]"} ${item.text}")
         }
       }
@@ -477,30 +628,33 @@ fun NoteEditorSheet(
     context.startActivity(Intent.createChooser(intent, "Share Note"))
   }
 
-  val sheetBg = if (colorTag == NoteColorTag.DEFAULT) {
-    colors.background
-  } else {
-    colorTag.surfaceColor(colors.isDark)
-  }
+  val targetCardBg = colorTag.surfaceColor(isDark)
+  val animatedCardBg by animateColorAsState(
+    targetValue = targetCardBg,
+    animationSpec = tween(durationMillis = 250),
+    label = "note_card_bg"
+  )
 
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(sheetBg)
-      .statusBarsPadding()
-      .navigationBarsPadding()
-      .imePadding()
+      .background(shellBg)
   ) {
     Column(
       modifier = Modifier
         .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
         .widthIn(max = 680.dp)
         .align(Alignment.TopCenter)
-        .padding(horizontal = 18.dp, vertical = 10.dp)
+        .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-      // Top Action Bar
+      // Top Bar (X, Folder ▾, Undo, Redo, Bell, Search, Pin)
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
@@ -509,10 +663,13 @@ fun NoteEditorSheet(
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           Surface(
-            onClick = { saveAndClose() },
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              saveAndClose()
+            },
             shape = CircleShape,
-            color = colors.cardSurface,
-            border = BorderStroke(1.dp, colors.borderSubtle),
+            color = pillBg,
+            border = BorderStroke(1.dp, pillBorder),
             modifier = Modifier
               .size(40.dp)
               .testTag("editor_close_button")
@@ -521,52 +678,42 @@ fun NoteEditorSheet(
               Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Save and close",
-                tint = colors.textPrimary,
-                modifier = Modifier.size(18.dp)
+                tint = textPrimary,
+                modifier = Modifier.size(16.dp)
               )
             }
           }
 
-          Box {
-            Surface(
-              onClick = { if (!initialNote.trashed) showFolderMenu = true },
-              shape = CircleShape,
-              color = colors.cardSurface,
-              border = BorderStroke(1.dp, colors.borderSubtle),
-              modifier = Modifier.testTag("editor_folder_selector")
+          Surface(
+            onClick = {
+              if (!initialNote.trashed) activeOverlaySheet = EditorOverlaySheet.CATEGORY
+            },
+            shape = CircleShape,
+            color = pillBg,
+            border = BorderStroke(1.dp, pillBorder),
+            modifier = Modifier
+              .height(40.dp)
+              .testTag("editor_folder_selector")
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-              ) {
-                Text(
-                  text = folder,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = colors.textPrimary
-                )
-                if (!initialNote.trashed) {
-                  Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = "Select folder",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(14.dp)
-                  )
-                }
-              }
-            }
-            DropdownMenu(
-              expanded = showFolderMenu,
-              onDismissRequest = { showFolderMenu = false }
-            ) {
-              folders.forEach { f ->
-                DropdownMenuItem(
-                  text = { Text(f.name) },
-                  onClick = {
-                    folder = f.name
-                    showFolderMenu = false
-                  }
+              Text(
+                text = folder,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              if (!initialNote.trashed) {
+                Icon(
+                  imageVector = Icons.Filled.KeyboardArrowDown,
+                  contentDescription = "Select folder",
+                  tint = textMuted,
+                  modifier = Modifier.size(14.dp)
                 )
               }
             }
@@ -575,7 +722,7 @@ fun NoteEditorSheet(
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp)
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
           IconButton(
             onClick = {
@@ -583,42 +730,53 @@ fun NoteEditorSheet(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val maxSnapshots = if (bodyValue.text.length > 100_000) 10 else 25
                 if (redoStack.size >= maxSnapshots) redoStack.removeAt(0)
-                redoStack.add(bodyValue)
+                redoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
                 val prev = undoStack.removeAt(undoStack.lastIndex)
                 lastUndoCheckpoint = prev
-                bodyValue = prev
+                bodyValue = prev.value
+                richDoc = prev.document
+                activeTypingStyles = prev.activeStyles
+                lastEditedMillis = System.currentTimeMillis()
               }
             },
             enabled = undoStack.isNotEmpty() && !isEffectivelyReadOnly,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier
+              .size(34.dp)
+              .testTag("editor_undo_button")
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.Undo,
               contentDescription = "Undo",
-              tint = if (undoStack.isNotEmpty() && !isEffectivelyReadOnly) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f),
-              modifier = Modifier.size(18.dp)
+              tint = if (undoStack.isNotEmpty() && !isEffectivelyReadOnly) textPrimary else textMuted.copy(alpha = 0.35f),
+              modifier = Modifier.size(17.dp)
             )
           }
+
           IconButton(
             onClick = {
               if (redoStack.isNotEmpty() && !isEffectivelyReadOnly) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val maxSnapshots = if (bodyValue.text.length > 100_000) 10 else 25
                 if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
-                undoStack.add(bodyValue)
+                undoStack.add(RichUndoSnapshot(bodyValue, richDoc, activeTypingStyles))
                 val next = redoStack.removeAt(redoStack.lastIndex)
                 lastUndoCheckpoint = next
-                bodyValue = next
+                bodyValue = next.value
+                richDoc = next.document
+                activeTypingStyles = next.activeStyles
+                lastEditedMillis = System.currentTimeMillis()
               }
             },
             enabled = redoStack.isNotEmpty() && !isEffectivelyReadOnly,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier
+              .size(34.dp)
+              .testTag("editor_redo_button")
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.Redo,
               contentDescription = "Redo",
-              tint = if (redoStack.isNotEmpty() && !isEffectivelyReadOnly) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f),
-              modifier = Modifier.size(18.dp)
+              tint = if (redoStack.isNotEmpty() && !isEffectivelyReadOnly) textPrimary else textMuted.copy(alpha = 0.35f),
+              modifier = Modifier.size(17.dp)
             )
           }
 
@@ -632,8 +790,8 @@ fun NoteEditorSheet(
               Icon(
                 imageVector = if (reminderAtMillis != null) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
                 contentDescription = "Set reminder",
-                tint = if (reminderAtMillis != null) colors.accent else colors.textPrimary,
-                modifier = Modifier.size(18.dp)
+                tint = if (reminderAtMillis != null) EditorCrimson else textPrimary,
+                modifier = Modifier.size(17.dp)
               )
             }
           }
@@ -650,164 +808,65 @@ fun NoteEditorSheet(
             Icon(
               imageVector = Icons.Filled.Search,
               contentDescription = "Find in note",
-              tint = if (showFindBar) colors.accent else colors.textPrimary,
-              modifier = Modifier.size(18.dp)
+              tint = if (showFindBar) EditorCrimson else textPrimary,
+              modifier = Modifier.size(17.dp)
             )
           }
 
           if (!initialNote.trashed) {
+            Spacer(modifier = Modifier.size(4.dp))
             Surface(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 pinned = !pinned
+                onShowToast(if (pinned) "Note pinned" else "Unpinned")
               },
               shape = CircleShape,
-              color = if (pinned) colors.heroBadgeBg else colors.cardSurface,
-              border = BorderStroke(1.dp, if (pinned) colors.accent else colors.borderSubtle),
+              color = pillBg,
+              border = BorderStroke(1.dp, if (pinned) EditorCrimson else pillBorder),
               modifier = Modifier
-                .size(36.dp)
+                .size(40.dp)
                 .testTag("editor_pin_button")
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                   contentDescription = "Pin note",
-                  tint = if (pinned) colors.accent else colors.textSecondary,
+                  tint = if (pinned) EditorCrimson else textPrimary,
                   modifier = Modifier.size(16.dp)
                 )
               }
             }
           }
-
-          Box {
-            IconButton(
-              onClick = { showMoreMenu = true },
-              modifier = Modifier.size(34.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Filled.MoreVert,
-                contentDescription = "More options",
-                tint = colors.textPrimary,
-                modifier = Modifier.size(18.dp)
-              )
-            }
-            DropdownMenu(
-              expanded = showMoreMenu,
-              onDismissRequest = { showMoreMenu = false }
-            ) {
-              if (!initialNote.trashed) {
-                DropdownMenuItem(
-                  text = { Text(if (readOnlyMode) "Switch to Edit Mode" else "Reading Mode (Read-Only)") },
-                  leadingIcon = { Icon(Icons.Filled.MenuBook, contentDescription = null) },
-                  onClick = {
-                    readOnlyMode = !readOnlyMode
-                    showMoreMenu = false
-                  }
-                )
-                if (appLockEnabled) {
-                  DropdownMenuItem(
-                    text = { Text(if (locked) "Unlock Note" else "Lock Note with PIN") },
-                    leadingIcon = {
-                      Icon(if (locked) Icons.Filled.LockOpen else Icons.Filled.Lock, contentDescription = null)
-                    },
-                    onClick = {
-                      locked = !locked
-                      showMoreMenu = false
-                    }
-                  )
-                }
-              }
-              DropdownMenuItem(
-                text = { Text(if (attachments.isEmpty()) "Share as Text" else "Share Note & Media") },
-                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                onClick = {
-                  showMoreMenu = false
-                  shareNoteWithAttachments()
-                }
-              )
-              if (!initialNote.trashed) {
-                DropdownMenuItem(
-                  text = { Text(if (initialNote.archived) "Unarchive" else "Archive") },
-                  leadingIcon = {
-                    Icon(if (initialNote.archived) Icons.Filled.Unarchive else Icons.Filled.Archive, contentDescription = null)
-                  },
-                  onClick = {
-                    showMoreMenu = false
-                    onArchiveToggle(buildCurrentNote())
-                  }
-                )
-              }
-              if (initialNote.trashed) {
-                DropdownMenuItem(
-                  text = { Text("Restore Note") },
-                  leadingIcon = { Icon(Icons.Filled.RestoreFromTrash, contentDescription = null) },
-                  onClick = {
-                    showMoreMenu = false
-                    onRestoreFromTrash(buildCurrentNote())
-                  }
-                )
-                DropdownMenuItem(
-                  text = { Text("Delete Forever", color = destructiveColor) },
-                  leadingIcon = { Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = destructiveColor) },
-                  onClick = {
-                    showMoreMenu = false
-                    showDeleteConfirm = true
-                  }
-                )
-              } else {
-                DropdownMenuItem(
-                  text = { Text("Move to Trash", color = destructiveColor) },
-                  leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = destructiveColor) },
-                  onClick = {
-                    showMoreMenu = false
-                    onMoveToTrash(buildCurrentNote())
-                  }
-                )
-              }
-            }
-          }
-
-          Surface(
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              saveAndClose()
-            },
-            shape = CircleShape,
-            color = colors.accent,
-            modifier = Modifier.testTag("editor_save_button")
-          ) {
-            Text(
-              text = if (initialNote.trashed) "Done" else "Save",
-              color = Color.White,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-            )
-          }
         }
       }
 
-      // In-Note Find Bar
+      // Expandable Find in Note Bar
       AnimatedVisibility(visible = showFindBar) {
         Surface(
           shape = RoundedCornerShape(16.dp),
-          color = colors.cardSurface,
-          border = BorderStroke(1.dp, colors.accent),
+          color = pillBg,
+          border = BorderStroke(1.dp, if (findQuery.isNotEmpty()) EditorCrimson.copy(alpha = 0.7f) else pillBorder),
           modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
+            .padding(bottom = 10.dp)
         ) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 8.dp),
+              .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+            Icon(
+              imageVector = Icons.Filled.Search,
+              contentDescription = null,
+              tint = textMuted,
+              modifier = Modifier.size(16.dp)
+            )
             Box(modifier = Modifier.weight(1f)) {
               if (findQuery.isEmpty()) {
-                Text("Find inside note...", color = colors.textSecondary, fontSize = 13.sp)
+                Text("Find in note...", color = placeholderCol, fontSize = 13.5.sp)
               }
               BasicTextField(
                 value = findQuery,
@@ -816,8 +875,8 @@ fun NoteEditorSheet(
                   activeMatchIndex = 0
                 },
                 singleLine = true,
-                cursorBrush = SolidColor(colors.accent),
-                textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
+                cursorBrush = SolidColor(EditorCrimson),
+                textStyle = TextStyle(fontSize = 13.5.sp, color = textPrimary),
                 modifier = Modifier
                   .fillMaxWidth()
                   .testTag("editor_find_input")
@@ -829,7 +888,7 @@ fun NoteEditorSheet(
                 text = matchLabel,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
-                color = colors.accent,
+                color = if (matchIndices.isEmpty()) textMuted else EditorCrimson,
                 modifier = Modifier.testTag("editor_find_counter")
               )
               IconButton(
@@ -842,7 +901,7 @@ fun NoteEditorSheet(
                   .size(28.dp)
                   .testTag("editor_find_prev")
               ) {
-                Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Previous match", tint = colors.textPrimary)
+                Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Previous match", tint = textPrimary)
               }
               IconButton(
                 onClick = {
@@ -854,441 +913,1012 @@ fun NoteEditorSheet(
                   .size(28.dp)
                   .testTag("editor_find_next")
               ) {
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Next match", tint = colors.textPrimary)
+                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Next match", tint = textPrimary)
               }
+            }
+            IconButton(
+              onClick = {
+                showFindBar = false
+                findQuery = ""
+              },
+              modifier = Modifier
+                .size(28.dp)
+                .testTag("editor_find_close")
+            ) {
+              Icon(Icons.Filled.Close, contentDescription = "Close find", tint = textMuted, modifier = Modifier.size(16.dp))
             }
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
-
-      // Scrollable Editor Body
-      Column(
-        modifier = Modifier
-          .weight(1f)
-          .stretchOverscroll()
-          .verticalScroll(editorScrollState)
-          .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        if (initialNote.trashed) {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = destructiveColor.copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, destructiveColor.copy(alpha = 0.3f)),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(
-                text = "This note is in Trash (read-only)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = destructiveColor
-              )
-              TextButton(onClick = { onRestoreFromTrash(buildCurrentNote()) }) {
-                Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
-              }
-            }
-          }
-        }
-
-        // Title + Mode Badge
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          Box(modifier = Modifier.weight(1f)) {
-            if (title.isEmpty()) {
-              Text(
-                text = "Note title...",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textSecondary.copy(alpha = 0.55f)
-              )
-            }
-            BasicTextField(
-              value = title,
-              onValueChange = { if (!isEffectivelyReadOnly) title = it },
-              readOnly = isEffectivelyReadOnly,
-              cursorBrush = SolidColor(colors.accent),
-              textStyle = TextStyle(
-                fontFamily = InterFontFamily,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-                letterSpacing = (-0.4).sp
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .testTag("editor_title_input")
-            )
-          }
-
-          val currentBadge = resolveEffectiveMode().badge
-          Box(
-            modifier = Modifier
-              .clip(CircleShape)
-              .background(if (isMobileBento) mbColors.violetSoftBg else colors.heroSurface)
-              .padding(horizontal = 9.dp, vertical = 4.dp)
-          ) {
-            Text(
-              text = currentBadge,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = if (isMobileBento) mbColors.violetText else Color.White
-            )
-          }
-        }
-
-        // Reminder Pill (when scheduled)
-        reminderAtMillis?.let { reminderMs ->
-          Surface(
-            onClick = { if (!initialNote.trashed) openReminderPicker() },
-            shape = CircleShape,
-            color = if (isMobileBento) mbColors.amberSoftBg else colors.heroBadgeBg,
-            border = BorderStroke(1.dp, colors.accent),
-            modifier = Modifier.testTag("editor_reminder_chip")
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Filled.NotificationsActive,
-                contentDescription = "Reminder",
-                tint = if (isMobileBento) mbColors.amberText else colors.accent,
-                modifier = Modifier.size(14.dp)
-              )
-              Text(
-                text = "Reminder: ${formatReminderLabel(reminderMs)}",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isMobileBento) mbColors.amberText else colors.accent
-              )
-            }
-          }
-        }
-
-        // Word Counter + Keep Color Tags Strip
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          val formattedCount = remember(currentWordCount) {
-            NumberFormat.getIntegerInstance(Locale.US).format(currentWordCount)
-          }
-          val wordColor = when {
-            currentWordCount >= MAX_NOTE_WORDS -> destructiveColor
-            currentWordCount >= 95_000 -> Color(0xFFE5A93B)
-            else -> colors.textSecondary
-          }
-          Text(
-            text = "$formattedCount / 100,000 words",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = wordColor
-          )
-
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-          ) {
-            NoteColorTag.entries.forEach { tag ->
-              val selected = colorTag == tag
-              Box(
-                modifier = Modifier
-                  .size(22.dp)
-                  .clip(CircleShape)
-                  .background(tag.dotColor())
-                  .border(
-                    width = if (selected) 2.5.dp else 1.dp,
-                    color = if (selected) colors.accent else colors.borderSubtle,
-                    shape = CircleShape
-                  )
-                  .clickable(enabled = !isEffectivelyReadOnly) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    colorTag = tag
-                  }
-              )
-            }
-          }
-        }
-
-        // Mixed Multi-Media Attachment Quick Strip (+ Photo, + Sketch, + Voice, + Checklist)
-        NoteAttachmentActionStrip(
-          readOnly = isEffectivelyReadOnly,
-          hasChecklistVisible = checklistVisible,
-          onPickImages = {
-            onLaunchingSystemPicker()
-            photoPickerLauncher.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-          },
-          onAddSketch = { draftSketchIds.add("att_${UUID.randomUUID()}") },
-          onAddVoice = { draftAudioIds.add("att_${UUID.randomUUID()}") },
-          onToggleChecklist = {
-            if (!checklistVisible) {
-              checklistVisible = true
-              if (checklist.isEmpty()) {
-                checklist.add(ChecklistItem("item_${UUID.randomUUID()}", "", false))
-              }
-            } else if (checklist.none { it.text.isNotBlank() }) {
-              checklist.clear()
-              checklistVisible = false
-            } else {
-              onShowToast("Clear checklist items to hide section")
-            }
-          }
-        )
-
-        // Multi-Media Attachments Panel (Images, Drawings, Audio Clips)
-        NoteAttachmentsPanel(
-          attachments = attachments,
-          draftAudioIds = draftAudioIds,
-          draftSketchIds = draftSketchIds,
-          readOnly = isEffectivelyReadOnly,
-          createDrawingFile = createDrawingFile,
-          createAudioFile = createAudioFile,
-          onRemoveAttachment = { id -> attachments.removeAll { it.id == id } },
-          onDrawingSaved = { id, isDraft, path ->
-            if (!isDraft) {
-              val idx = attachments.indexOfFirst { it.id == id }
-              if (idx >= 0) attachments[idx] = attachments[idx].copy(path = path)
-            } else {
-              attachments.add(
-                NoteAttachment(
-                  id = id,
-                  type = NoteAttachmentType.DRAWING,
-                  path = path
-                )
-              )
-              draftSketchIds.remove(id)
-            }
-          },
-          onAudioSaved = { id, isDraft, path, duration ->
-            if (!isDraft) {
-              val idx = attachments.indexOfFirst { it.id == id }
-              if (idx >= 0) attachments[idx] = attachments[idx].copy(path = path, durationSec = duration)
-            } else {
-              attachments.add(
-                NoteAttachment(
-                  id = id,
-                  type = NoteAttachmentType.AUDIO,
-                  path = path,
-                  durationSec = duration
-                )
-              )
-              draftAudioIds.remove(id)
-            }
-          },
-          onDismissDraftAudio = { id -> draftAudioIds.remove(id) },
-          onDismissDraftSketch = { id -> draftSketchIds.remove(id) }
-        )
-
-        // Inline Checklist Panel (Available in ANY note, alongside photos/audio/text!)
-        if (checklistVisible) {
-          ChecklistEditorPanel(
-            checklist = checklist,
-            readOnly = isEffectivelyReadOnly,
-            newItemText = newItemText,
-            onNewItemTextChange = { incoming ->
-              val remaining = (MAX_NOTE_WORDS - currentWordCount).coerceAtLeast(0)
-              newItemText = if (WordCounter.countWords(incoming) > remaining) {
-                WordCounter.enforceMaxWords(incoming, remaining)
-              } else {
-                incoming
-              }
-            },
-            showCheckedItems = showCheckedItems,
-            onToggleShowChecked = { showCheckedItems = !showCheckedItems },
-            currentTotalWordCount = currentWordCount,
-            onAddItem = {
-              val txt = newItemText.trim()
-              if (txt.isNotEmpty() && currentWordCount + WordCounter.countWords(txt) <= MAX_NOTE_WORDS) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                checklist.add(ChecklistItem("item_${UUID.randomUUID()}", txt, false))
-                newItemText = ""
-              }
-            }
-          )
-        }
-
-        // Rich Text / Markdown Formatting & Preview Toolbar
-        MarkdownToolbar(
-          isPreviewMode = isPreviewRendered,
-          readOnly = isEffectivelyReadOnly,
-          onTogglePreview = { if (!isEffectivelyReadOnly) markdownPreviewMode = !markdownPreviewMode },
-          onAction = { action ->
-            val updated = MarkdownFormatter.applyAction(bodyValue, action)
-            val remainingBudget = (MAX_NOTE_WORDS - checklistWords).coerceAtLeast(0)
-            val finalText = if (currentWordCount >= 99_500 || updated.text.length - bodyValue.text.length > 400) {
-              WordCounter.enforceMaxWords(updated.text, remainingBudget)
-            } else {
-              updated.text
-            }
-            val maxSnapshots = if (finalText.length > 100_000) 10 else 25
-            if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
-            undoStack.add(bodyValue)
-            redoStack.clear()
-            val nextValue = updated.copy(
-              text = finalText,
-              selection = TextRange(
-                updated.selection.start.coerceAtMost(finalText.length),
-                updated.selection.end.coerceAtMost(finalText.length)
-              )
-            )
-            lastUndoCheckpoint = nextValue
-            bodyValue = nextValue
-          }
-        )
-
-        // Markdown Preview OR Rich Text Body Editor (Up to 100,000 words)
+      // Trash Read-Only Banner
+      if (initialNote.trashed) {
         Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = colors.cardSurface,
-          border = BorderStroke(1.dp, colors.borderSubtle),
+          shape = RoundedCornerShape(14.dp),
+          color = EditorCrimson.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, EditorCrimson.copy(alpha = 0.35f)),
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (!checklistVisible && attachments.isEmpty()) 300.dp else 150.dp)
-            .onGloballyPositioned { coords ->
-              bodyContainerTopPx = coords.positionInParent().y
-            }
+            .padding(bottom = 10.dp)
         ) {
-          Box(modifier = Modifier.padding(16.dp)) {
-            if (isPreviewRendered) {
-              if (bodyValue.text.isBlank()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "This note is in Trash (read-only)",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Medium,
+              color = EditorCrimson
+            )
+            TextButton(onClick = { onRestoreFromTrash(buildCurrentNote()) }) {
+              Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EditorCrimson)
+            }
+          }
+        }
+      }
+
+      // Title + Mode/Preview Badge Row
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Box(modifier = Modifier.weight(1f)) {
+          if (title.isEmpty()) {
+            Text(
+              text = "Note title...",
+              fontFamily = InterFontFamily,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.Medium,
+              color = placeholderCol
+            )
+          }
+          BasicTextField(
+            value = title,
+            onValueChange = {
+              if (!isEffectivelyReadOnly) {
+                title = it
+                lastEditedMillis = System.currentTimeMillis()
+              }
+            },
+            readOnly = isEffectivelyReadOnly,
+            singleLine = true,
+            cursorBrush = SolidColor(EditorCrimson),
+            textStyle = TextStyle(
+              fontFamily = InterFontFamily,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.Medium,
+              color = textPrimary,
+              letterSpacing = (-0.3).sp
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("editor_title_input")
+          )
+        }
+
+        val badgeLabel = if (isPreviewRendered) "PREVIEW" else resolveEffectiveMode().badge
+        Surface(
+          shape = CircleShape,
+          color = pillBg,
+          border = BorderStroke(1.dp, if (isPreviewRendered) EditorCrimson.copy(alpha = 0.55f) else pillBorder)
+        ) {
+          Text(
+            text = badgeLabel,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.8.sp,
+            color = if (isPreviewRendered) EditorCrimson else textPrimary.copy(alpha = 0.85f),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Clean Word Count + Compact Status Badges Row
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        val formattedCount = remember(currentWordCount) {
+          NumberFormat.getIntegerInstance(Locale.US).format(currentWordCount)
+        }
+        val wordColor = when {
+          currentWordCount >= MAX_NOTE_WORDS -> EditorCrimson
+          currentWordCount >= 95_000 -> Color(0xFFEAB308)
+          else -> textMuted
+        }
+        Text(
+          text = "$formattedCount / 100,000 words",
+          fontFamily = JetBrainsMonoFontFamily,
+          fontSize = 12.sp,
+          color = wordColor
+        )
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+          if (pinned) {
+            Surface(
+              shape = CircleShape,
+              color = EditorCrimson.copy(alpha = 0.15f),
+              border = BorderStroke(1.dp, EditorCrimson.copy(alpha = 0.35f))
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(Icons.Filled.PushPin, contentDescription = null, tint = EditorCrimson, modifier = Modifier.size(10.dp))
+                Text("Pinned", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = EditorCrimson)
+              }
+            }
+          }
+
+          reminderAtMillis?.let { reminderMs ->
+            Surface(
+              onClick = { if (!initialNote.trashed) openReminderPicker() },
+              shape = CircleShape,
+              color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFEEEEF3),
+              border = BorderStroke(1.dp, pillBorder),
+              modifier = Modifier.testTag("editor_reminder_chip")
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = EditorCrimson, modifier = Modifier.size(10.dp))
                 Text(
-                  text = "Nothing written yet.",
-                  fontSize = editorTextSize.bodySizeSp.sp,
-                  color = colors.textSecondary.copy(alpha = 0.6f)
-                )
-              } else {
-                val previewAnnotated = remember(
-                  bodyValue.text,
-                  colors.textPrimary,
-                  colors.textSecondary,
-                  colors.accent,
-                  colors.subtleFill,
-                  findQuery,
-                  showFindBar,
-                  activeMatchOffset
-                ) {
-                  MarkdownFormatter.renderMarkdownPreview(
-                    rawText = bodyValue.text,
-                    primaryColor = colors.textPrimary,
-                    secondaryColor = colors.textSecondary,
-                    accentColor = colors.accent,
-                    codeBgColor = colors.subtleFill,
-                    findQuery = if (showFindBar) findQuery else "",
-                    activeMatchOffset = activeMatchOffset
-                  )
-                }
-                Text(
-                  text = previewAnnotated,
-                  onTextLayout = { previewLayoutResult = it },
-                  fontFamily = InterFontFamily,
-                  fontSize = editorTextSize.bodySizeSp.sp,
-                  lineHeight = editorTextSize.lineHeightSp.sp,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("editor_markdown_preview")
+                  text = formatReminderLabel(reminderMs),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = textPrimary
                 )
               }
-            } else {
-              if (bodyValue.text.isEmpty()) {
-                Text(
-                  text = "Write your note here... (Markdown supported, up to 100,000 words offline)",
-                  fontSize = editorTextSize.bodySizeSp.sp,
-                  color = colors.textSecondary.copy(alpha = 0.6f)
-                )
+            }
+          }
+
+          if (locked) {
+            Surface(
+              shape = CircleShape,
+              color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFEEEEF3),
+              border = BorderStroke(1.dp, pillBorder)
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = textMuted, modifier = Modifier.size(10.dp))
+                Text("Locked", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = textMuted)
               }
-              BasicTextField(
-                value = bodyValue,
-                onValueChange = { incoming ->
-                  val remainingBudget = (MAX_NOTE_WORDS - checklistWords).coerceAtLeast(0)
-                  val delta = incoming.text.length - bodyValue.text.length
-                  val needsWordClamp = delta > 0 && (
-                    currentWordCount >= 99_500 ||
-                      delta > 500 ||
-                      incoming.text.length > 450_000
-                    )
-                  val safeText = if (needsWordClamp) {
-                    WordCounter.enforceMaxWords(incoming.text, remainingBudget)
-                  } else {
-                    incoming.text
-                  }
-                  val nextValue = incoming.copy(
-                    text = safeText,
-                    selection = TextRange(
-                      incoming.selection.start.coerceAtMost(safeText.length),
-                      incoming.selection.end.coerceAtMost(safeText.length)
-                    )
-                  )
-                  if (safeText != bodyValue.text) {
-                    // Instant undo snapshot on large edits/paste or word boundary after >= 8 chars
-                    val diffLen = kotlin.math.abs(safeText.length - lastUndoCheckpoint.text.length)
-                    val endsWithBoundary = safeText.lastOrNull()?.isWhitespace() == true
-                    if (kotlin.math.abs(delta) >= 12 || (endsWithBoundary && diffLen >= 8)) {
-                      val maxSnapshots = if (safeText.length > 100_000) 10 else 25
-                      if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
-                      undoStack.add(lastUndoCheckpoint)
-                      lastUndoCheckpoint = nextValue
-                    }
-                    redoStack.clear()
-                  }
-                  bodyValue = nextValue
-                },
-                onTextLayout = { bodyLayoutResult = it },
-                cursorBrush = SolidColor(colors.accent),
-                visualTransformation = remember(findQuery, showFindBar, colors.accent, activeMatchOffset) {
-                  if (showFindBar && findQuery.isNotBlank()) {
-                    HighlightMatchesTransformation(findQuery, colors.accent, activeMatchOffset)
-                  } else {
-                    VisualTransformation.None
-                  }
-                },
-                textStyle = TextStyle(
-                  fontFamily = InterFontFamily,
-                  fontSize = editorTextSize.bodySizeSp.sp,
-                  lineHeight = editorTextSize.lineHeightSp.sp,
-                  color = colors.textPrimary
-                ),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = if (!checklistVisible && attachments.isEmpty()) 260.dp else 118.dp)
-                  .testTag("editor_body_input")
+            }
+          }
+
+          if (readOnlyMode && !initialNote.trashed) {
+            Surface(
+              onClick = { readOnlyMode = false },
+              shape = CircleShape,
+              color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFEEEEF3),
+              border = BorderStroke(1.dp, pillBorder)
+            ) {
+              Text(
+                text = "Reading Mode",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = textMuted,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
               )
             }
           }
         }
+      }
 
-        Spacer(modifier = Modifier.height(24.dp))
+      Spacer(modifier = Modifier.height(12.dp))
+
+      // Main Note Body Card (Tools & 4 Bottom Buttons neatly tucked INSIDE)
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = animatedCardBg,
+        border = BorderStroke(1.dp, pillBorder),
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f)
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          // Inner Scrollable Content Area (Attachments, Checklist, Body / Preview)
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .stretchOverscroll()
+              .verticalScroll(editorScrollState),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            // 1. Attached Photos, Sketches & Voice Memos
+            attachments.forEach { att ->
+              key(att.id) {
+                val mediaFile = remember(att.path) { File(att.path) }
+                if (att.type == NoteAttachmentType.AUDIO) {
+                  VoiceMemoAttachmentCard(
+                    audioPath = att.path,
+                    durationSec = att.durationSec,
+                    readOnly = isEffectivelyReadOnly,
+                    onRemove = { attachments.removeAll { it.id == att.id } },
+                    onShowToast = onShowToast
+                  )
+                } else if (mediaFile.exists()) {
+                  val cardBg = if (isDark) Color(0xFF0B0B0B) else Color(0xFFF4F4F6)
+                  Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, pillBorder),
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Column {
+                      val modelRequest = if (att.type == NoteAttachmentType.DRAWING) {
+                        ImageRequest.Builder(context)
+                          .data(mediaFile)
+                          .memoryCacheKey("${att.id}_$sketchRenderVersion")
+                          .diskCachePolicy(CachePolicy.DISABLED)
+                          .build()
+                      } else {
+                        mediaFile
+                      }
+                      AsyncImage(
+                        model = modelRequest,
+                        contentDescription = if (att.type == NoteAttachmentType.DRAWING) "Sketch" else "Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .heightIn(min = 100.dp, max = 185.dp)
+                          .clickable {
+                            if (att.type == NoteAttachmentType.DRAWING && !isEffectivelyReadOnly) {
+                              editingSketchAttachmentId = att.id
+                              showSketchModal = true
+                            } else {
+                              previewImagePath = att.path
+                            }
+                          }
+                      )
+                      Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(pillBorder))
+                      Row(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Text(
+                          text = if (att.type == NoteAttachmentType.DRAWING) "sketch" else "photo",
+                          fontFamily = JetBrainsMonoFontFamily,
+                          fontSize = 11.sp,
+                          color = textMuted
+                        )
+                        if (!isEffectivelyReadOnly) {
+                          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (att.type == NoteAttachmentType.DRAWING) {
+                              Text(
+                                text = "Edit",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = textPrimary,
+                                modifier = Modifier.clickable {
+                                  editingSketchAttachmentId = att.id
+                                  showSketchModal = true
+                                }
+                              )
+                            }
+                            Text(
+                              text = "Remove",
+                              fontSize = 11.5.sp,
+                              fontWeight = FontWeight.Medium,
+                              color = EditorCrimson,
+                              modifier = Modifier.clickable {
+                                attachments.removeAll { it.id == att.id }
+                              }
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // 2. Checklist Items inside the card
+            if (checklist.isNotEmpty()) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                checklist.forEach { item ->
+                  key(item.id) {
+                    val rowFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(pendingChecklistFocusId) {
+                      if (pendingChecklistFocusId == item.id) {
+                        delay(40L)
+                        runCatching { rowFocusRequester.requestFocus() }
+                        pendingChecklistFocusId = null
+                      }
+                    }
+
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(20.dp)
+                          .clip(RoundedCornerShape(6.dp))
+                          .background(if (item.done) EditorCrimson else Color.Transparent)
+                          .border(
+                            width = 1.5.dp,
+                            color = if (item.done) EditorCrimson else Color(0xFF3F3F46),
+                            shape = RoundedCornerShape(6.dp)
+                          )
+                          .clickable(enabled = !isEffectivelyReadOnly) {
+                            val idx = checklist.indexOfFirst { it.id == item.id }
+                            if (idx >= 0) {
+                              checklist[idx] = item.copy(done = !item.done)
+                              lastEditedMillis = System.currentTimeMillis()
+                            }
+                          },
+                        contentAlignment = Alignment.Center
+                      ) {
+                        if (item.done) {
+                          Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Checked",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                          )
+                        }
+                      }
+
+                      Box(modifier = Modifier.weight(1f)) {
+                        if (item.text.isEmpty()) {
+                          Text("Checklist item...", fontSize = 14.sp, color = placeholderCol)
+                        }
+                        BasicTextField(
+                          value = item.text,
+                          onValueChange = { incoming ->
+                            if (!isEffectivelyReadOnly) {
+                              val oldWords = WordCounter.countWords(item.text)
+                              val newWords = WordCounter.countWords(incoming)
+                              val budget = (MAX_NOTE_WORDS - (currentWordCount - oldWords)).coerceAtLeast(0)
+                              val safe = if (newWords > oldWords && newWords > budget) {
+                                WordCounter.enforceMaxWords(incoming, budget)
+                              } else {
+                                incoming
+                              }
+                              val idx = checklist.indexOfFirst { it.id == item.id }
+                              if (idx >= 0) {
+                                checklist[idx] = item.copy(text = safe)
+                                lastEditedMillis = System.currentTimeMillis()
+                              }
+                            }
+                          },
+                          readOnly = isEffectivelyReadOnly,
+                          cursorBrush = SolidColor(EditorCrimson),
+                          textStyle = TextStyle(
+                            fontFamily = InterFontFamily,
+                            fontSize = 14.sp,
+                            color = if (item.done) textMuted else textBody,
+                            textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None
+                          ),
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(rowFocusRequester)
+                        )
+                      }
+
+                      if (!isEffectivelyReadOnly) {
+                        IconButton(
+                          onClick = { checklist.removeAll { it.id == item.id } },
+                          modifier = Modifier.size(28.dp)
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Remove checklist item",
+                            tint = placeholderCol,
+                            modifier = Modifier.size(15.dp)
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+
+                if (!isEffectivelyReadOnly) {
+                  Row(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(8.dp))
+                      .clickable { addChecklistItemAndFocus() }
+                      .padding(vertical = 4.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Add,
+                      contentDescription = "Add checklist item",
+                      tint = textMuted,
+                      modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                      text = "Add item",
+                      fontSize = 13.sp,
+                      color = textMuted
+                    )
+                  }
+                }
+              }
+            }
+
+            // 3. Body Textarea OR Markdown Preview
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 160.dp)
+                .onGloballyPositioned { coords ->
+                  bodyContainerTopPx = coords.positionInParent().y
+                }
+                .clickable(
+                  interactionSource = remember { MutableInteractionSource() },
+                  indication = null,
+                  enabled = !isPreviewRendered && !isEffectivelyReadOnly
+                ) {
+                  runCatching { bodyFocusRequester.requestFocus() }
+                }
+            ) {
+              if (isPreviewRendered) {
+                if (bodyValue.text.isBlank()) {
+                  Text(
+                    text = "Nothing written yet.",
+                    fontSize = editorTextSize.bodySizeSp.sp,
+                    color = placeholderCol
+                  )
+                } else {
+                  val previewAnnotated = remember(
+                    previewMarkdownSource,
+                    textPrimary,
+                    textMuted,
+                    circleBtnBg,
+                    findQuery,
+                    showFindBar,
+                    activeMatchOffset
+                  ) {
+                    MarkdownFormatter.renderMarkdownPreview(
+                      rawText = previewMarkdownSource,
+                      primaryColor = textPrimary,
+                      secondaryColor = textMuted,
+                      accentColor = EditorCrimson,
+                      codeBgColor = circleBtnBg,
+                      findQuery = if (showFindBar) findQuery else "",
+                      activeMatchOffset = activeMatchOffset
+                    )
+                  }
+                  Text(
+                    text = previewAnnotated,
+                    onTextLayout = { previewLayoutResult = it },
+                    fontFamily = InterFontFamily,
+                    fontSize = editorTextSize.bodySizeSp.sp,
+                    lineHeight = editorTextSize.lineHeightSp.sp,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("editor_markdown_preview")
+                  )
+                }
+              } else {
+                if (bodyValue.text.isEmpty()) {
+                  Text(
+                    text = "Write your note here... (up to 100,000 words offline)",
+                    fontSize = editorTextSize.bodySizeSp.sp,
+                    lineHeight = editorTextSize.lineHeightSp.sp,
+                    color = placeholderCol
+                  )
+                }
+                BasicTextField(
+                  value = bodyValue,
+                  onValueChange = { incoming ->
+                    val remainingBudget = (MAX_NOTE_WORDS - checklistWords).coerceAtLeast(0)
+                    val delta = incoming.text.length - bodyValue.text.length
+                    val needsWordClamp = delta > 0 && (
+                      currentWordCount >= 99_500 ||
+                        delta > 500 ||
+                        incoming.text.length > 450_000
+                      )
+                    val safeText = if (needsWordClamp) {
+                      WordCounter.enforceMaxWords(incoming.text, remainingBudget)
+                    } else {
+                      incoming.text
+                    }
+                    val clampedIncoming = incoming.copy(
+                      text = safeText,
+                      selection = TextRange(
+                        incoming.selection.start.coerceAtMost(safeText.length),
+                        incoming.selection.end.coerceAtMost(safeText.length)
+                      )
+                    )
+                    val editResult = RichTextEngine.onTextFieldChange(
+                      currentDoc = richDoc,
+                      currentValue = bodyValue,
+                      incomingValue = clampedIncoming,
+                      activeTypingStyles = activeTypingStyles
+                    )
+                    if (editResult.document.text != richDoc.text) {
+                      val diffLen = kotlin.math.abs(
+                        editResult.document.text.length - lastUndoCheckpoint.document.text.length
+                      )
+                      val endsWithBoundary = editResult.document.text.lastOrNull()?.isWhitespace() == true
+                      if (kotlin.math.abs(delta) >= 12 || (endsWithBoundary && diffLen >= 8)) {
+                        val maxSnapshots = if (editResult.document.text.length > 100_000) 10 else 25
+                        if (undoStack.size >= maxSnapshots) undoStack.removeAt(0)
+                        undoStack.add(lastUndoCheckpoint)
+                        lastUndoCheckpoint = RichUndoSnapshot(
+                          editResult.value,
+                          editResult.document,
+                          editResult.activeTypingStyles
+                        )
+                      }
+                      redoStack.clear()
+                      lastEditedMillis = System.currentTimeMillis()
+                    }
+                    richDoc = editResult.document
+                    bodyValue = editResult.value
+                    activeTypingStyles = editResult.activeTypingStyles
+                  },
+                  onTextLayout = { bodyLayoutResult = it },
+                  cursorBrush = SolidColor(EditorCrimson),
+                  visualTransformation = remember(
+                    richDoc,
+                    editorTextSize.bodySizeSp,
+                    textPrimary,
+                    textMuted,
+                    circleBtnBg,
+                    findQuery,
+                    showFindBar,
+                    activeMatchOffset
+                  ) {
+                    RichTextVisualTransformation(
+                      document = richDoc,
+                      baseFontSizeSp = editorTextSize.bodySizeSp,
+                      primaryColor = textPrimary,
+                      secondaryColor = textMuted,
+                      accentColor = EditorCrimson,
+                      codeBgColor = circleBtnBg,
+                      findQuery = if (showFindBar) findQuery else "",
+                      activeMatchOffset = activeMatchOffset
+                    )
+                  },
+                  textStyle = TextStyle(
+                    fontFamily = InterFontFamily,
+                    fontSize = editorTextSize.bodySizeSp.sp,
+                    lineHeight = editorTextSize.lineHeightSp.sp,
+                    color = textBody
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp)
+                    .focusRequester(bodyFocusRequester)
+                    .testTag("editor_body_input")
+                )
+              }
+            }
+          }
+
+          // Inline Voice Recorder Bar (when recording)
+          AnimatedVisibility(visible = showVoiceRecorder && !isEffectivelyReadOnly) {
+            VoiceRecorderBar(
+              createOutputFile = createAudioFile,
+              onCancel = { showVoiceRecorder = false },
+              onSaved = { path, durationSec ->
+                attachments.add(
+                  NoteAttachment(
+                    id = "att_${UUID.randomUUID()}",
+                    type = NoteAttachmentType.AUDIO,
+                    path = path,
+                    durationSec = durationSec
+                  )
+                )
+                showVoiceRecorder = false
+                lastEditedMillis = System.currentTimeMillis()
+                onShowToast("Voice memo added")
+              },
+              onShowToast = onShowToast
+            )
+          }
+
+          // Expandable Panel 1: 6 Color Dots INSIDE Card
+          AnimatedVisibility(visible = activeBoxPanel == EditorBoxPanel.COLOR && !isEffectivelyReadOnly) {
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = panelInnerBg,
+              border = BorderStroke(1.dp, panelInnerBorder),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("editor_color_panel")
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "Color",
+                  fontFamily = JetBrainsMonoFontFamily,
+                  fontSize = 11.sp,
+                  color = textMuted
+                )
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  NoteColorTag.entries.forEach { tag ->
+                    val selected = colorTag == tag
+                    Box(
+                      modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .border(
+                          width = if (selected) 2.dp else 0.dp,
+                          color = if (selected) EditorCrimson else Color.Transparent,
+                          shape = CircleShape
+                        )
+                        .padding(if (selected) 3.dp else 0.dp)
+                        .clip(CircleShape)
+                        .background(tag.dotColor())
+                        .border(
+                          width = 1.dp,
+                          color = if (selected) Color.Transparent else panelInnerBorder,
+                          shape = CircleShape
+                        )
+                        .clickable {
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          colorTag = tag
+                          lastEditedMillis = System.currentTimeMillis()
+                        }
+                        .testTag("editor_color_${tag.id}")
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // Expandable Panel 2: Formatting Toolbar INSIDE Card
+          val activeToolbarActions = remember(richDoc, bodyValue.selection, activeTypingStyles) {
+            RichTextEngine.activeToolbarActions(richDoc, bodyValue.selection, activeTypingStyles)
+          }
+          AnimatedVisibility(visible = activeBoxPanel == EditorBoxPanel.FORMAT) {
+            MarkdownToolbar(
+              isPreviewMode = isPreviewRendered,
+              readOnly = isEffectivelyReadOnly,
+              activeActions = activeToolbarActions,
+              onTogglePreview = {
+                if (!isEffectivelyReadOnly) {
+                  markdownPreviewMode = !markdownPreviewMode
+                  if (!markdownPreviewMode) bodyFocusTrigger++
+                }
+              },
+              onAction = { action -> applyMarkdownFormatting(action) },
+              onAddChecklistItem = {
+                if (!isEffectivelyReadOnly) {
+                  addChecklistItemAndFocus()
+                }
+              }
+            )
+          }
+
+          // Subtle Top Divider + Compact 4-Button Bottom Bar INSIDE Note Card
+          Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDivider))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              // 1. '+' Add Block Button
+              EditorBottomCircleButton(
+                active = activeOverlaySheet == EditorOverlaySheet.ADD,
+                enabled = !isEffectivelyReadOnly,
+                defaultBg = circleBtnBg,
+                defaultBorder = circleBtnBorder,
+                onClick = {
+                  activeOverlaySheet = EditorOverlaySheet.ADD
+                },
+                tag = "editor_add_block_button"
+              ) { tint ->
+                Icon(
+                  imageVector = Icons.Outlined.AddBox,
+                  contentDescription = "Add Photo, Sketch, Voice, Checklist",
+                  tint = tint,
+                  modifier = Modifier.size(17.dp)
+                )
+              }
+
+              // 2. Palette Button (6 Color Themes)
+              EditorBottomCircleButton(
+                active = activeBoxPanel == EditorBoxPanel.COLOR,
+                enabled = !isEffectivelyReadOnly,
+                defaultBg = circleBtnBg,
+                defaultBorder = circleBtnBorder,
+                onClick = {
+                  activeBoxPanel = if (activeBoxPanel == EditorBoxPanel.COLOR) null else EditorBoxPanel.COLOR
+                },
+                tag = "editor_palette_button"
+              ) { tint ->
+                Icon(
+                  imageVector = Icons.Outlined.Palette,
+                  contentDescription = "Note color theme",
+                  tint = tint,
+                  modifier = Modifier.size(17.dp)
+                )
+              }
+
+              // 3. 'A' Formatting & Preview Button (with Crimson underline)
+              EditorBottomCircleButton(
+                active = activeBoxPanel == EditorBoxPanel.FORMAT,
+                enabled = true,
+                defaultBg = circleBtnBg,
+                defaultBorder = circleBtnBorder,
+                onClick = {
+                  activeBoxPanel = if (activeBoxPanel == EditorBoxPanel.FORMAT) null else EditorBoxPanel.FORMAT
+                },
+                tag = "editor_format_button"
+              ) { tint ->
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center
+                ) {
+                  Text(
+                    text = "A",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tint,
+                    lineHeight = 14.sp
+                  )
+                  Box(
+                    modifier = Modifier
+                      .size(width = 11.dp, height = 2.dp)
+                      .clip(CircleShape)
+                      .background(EditorCrimson)
+                  )
+                }
+              }
+            }
+
+            // 4. '⋮' More Options Button
+            EditorBottomCircleButton(
+              active = activeOverlaySheet == EditorOverlaySheet.MORE,
+              enabled = true,
+              defaultBg = circleBtnBg,
+              defaultBorder = circleBtnBorder,
+              onClick = {
+                activeOverlaySheet = EditorOverlaySheet.MORE
+              },
+              tag = "editor_more_button"
+            ) { tint ->
+              Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = "More options",
+                tint = tint,
+                modifier = Modifier.size(17.dp)
+              )
+            }
+          }
+        }
       }
     }
+
+    // Bottom Sheets Overlay
+    when (activeOverlaySheet) {
+      EditorOverlaySheet.ADD -> EditorInsertBlockSheet(
+        onDismiss = { activeOverlaySheet = null },
+        onPickPhoto = {
+          activeOverlaySheet = null
+          onLaunchingSystemPicker()
+          photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+          )
+        },
+        onOpenSketch = {
+          activeOverlaySheet = null
+          editingSketchAttachmentId = null
+          showSketchModal = true
+        },
+        onStartVoice = {
+          activeOverlaySheet = null
+          showVoiceRecorder = true
+        },
+        onAddChecklist = {
+          activeOverlaySheet = null
+          addChecklistItemAndFocus()
+        }
+      )
+
+      EditorOverlaySheet.MORE -> EditorMoreOptionsSheet(
+        updatedAtMillis = lastEditedMillis,
+        isTrashed = initialNote.trashed,
+        isArchived = initialNote.archived,
+        isLocked = locked,
+        readOnlyMode = readOnlyMode,
+        hasReminder = reminderAtMillis != null,
+        appLockEnabled = appLockEnabled,
+        onDismiss = { activeOverlaySheet = null },
+        onReminder = {
+          activeOverlaySheet = null
+          openReminderPicker()
+        },
+        onFindInNote = {
+          activeOverlaySheet = null
+          showFindBar = true
+        },
+        onMakeCopy = {
+          activeOverlaySheet = null
+          saveIfDirty(showToast = false)
+          onDuplicateNote(buildCurrentNote())
+        },
+        onSend = {
+          activeOverlaySheet = null
+          shareNoteWithAttachments()
+        },
+        onLabels = {
+          activeOverlaySheet = EditorOverlaySheet.CATEGORY
+        },
+        onArchiveToggle = {
+          activeOverlaySheet = null
+          onArchiveToggle(buildCurrentNote())
+        },
+        onLockToggle = {
+          activeOverlaySheet = null
+          locked = !locked
+          onShowToast(if (locked) "Note locked with PIN" else "Note unlocked")
+        },
+        onReadOnlyToggle = {
+          activeOverlaySheet = null
+          readOnlyMode = !readOnlyMode
+        },
+        onDelete = {
+          activeOverlaySheet = null
+          onMoveToTrash(buildCurrentNote())
+        },
+        onRestore = {
+          activeOverlaySheet = null
+          onRestoreFromTrash(buildCurrentNote())
+        },
+        onDeleteForever = {
+          activeOverlaySheet = null
+          showDeleteConfirm = true
+        },
+        onHelpFeedback = {
+          activeOverlaySheet = null
+          showHelpModal = true
+        }
+      )
+
+      EditorOverlaySheet.CATEGORY -> EditorLabelsSheet(
+        folders = folders,
+        selectedFolder = folder,
+        onSelectFolder = { chosen ->
+          folder = chosen
+          lastEditedMillis = System.currentTimeMillis()
+          activeOverlaySheet = null
+        },
+        onCreateFolder = { created -> onCreateFolder(created) },
+        onDismiss = { activeOverlaySheet = null }
+      )
+
+      null -> Unit
+    }
+
+    // Help & Markdown Shortcuts Modal
+    if (showHelpModal) {
+      EditorHelpModal(onDismiss = { showHelpModal = false })
+    }
+
+    // Full-Screen Sketch Canvas Modal
+    if (showSketchModal) {
+      val existingPath = editingSketchAttachmentId?.let { editId ->
+        attachments.firstOrNull { it.id == editId }?.path
+      }
+      FullScreenSketchModal(
+        existingImagePath = existingPath,
+        createOutputFile = createDrawingFile,
+        onCancel = {
+          showSketchModal = false
+          editingSketchAttachmentId = null
+        },
+        onSaved = { savedPath ->
+          val editId = editingSketchAttachmentId
+          if (editId != null) {
+            val idx = attachments.indexOfFirst { it.id == editId }
+            if (idx >= 0) {
+              attachments[idx] = attachments[idx].copy(path = savedPath)
+            }
+          } else {
+            attachments.add(
+              NoteAttachment(
+                id = "att_${UUID.randomUUID()}",
+                type = NoteAttachmentType.DRAWING,
+                path = savedPath
+              )
+            )
+          }
+          sketchRenderVersion++
+          lastEditedMillis = System.currentTimeMillis()
+          showSketchModal = false
+          editingSketchAttachmentId = null
+          onShowToast(if (editId != null) "Sketch updated" else "Sketch added")
+        }
+      )
+    }
+  }
+
+  // Enlarged Photo/Sketch Preview Dialog
+  previewImagePath?.let { fullPath ->
+    AlertDialog(
+      onDismissRequest = { previewImagePath = null },
+      title = { Text("Image Preview") },
+      text = {
+        AsyncImage(
+          model = ImageRequest.Builder(context)
+            .data(File(fullPath))
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .build(),
+          contentDescription = "Full image preview",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(340.dp)
+            .clip(RoundedCornerShape(14.dp))
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { previewImagePath = null }) {
+          Text("Done", color = EditorCrimson, fontWeight = FontWeight.Bold)
+        }
+      }
+    )
   }
 
   if (showReminderDialog) {
     ReminderPickerDialog(
       existingReminderMillis = reminderAtMillis,
-      accentColor = colors.accent,
-      destructiveColor = destructiveColor,
+      accentColor = EditorCrimson,
+      destructiveColor = EditorCrimson,
       onDismiss = { showReminderDialog = false },
       onSetReminder = { millis ->
         showReminderDialog = false
         reminderAtMillis = millis
-        onSaveAndAutoSync(buildCurrentNote().copy(reminderAtMillis = millis), false)
+        val built = buildCurrentNote().copy(reminderAtMillis = millis)
+        lastSyncedSnapshot = currentSnapshot().copy(reminderAtMillis = millis)
+        lastEditedMillis = built.updatedAtMillis
+        onSaveAndAutoSync(built, false)
         onShowToast(
           if (millis != null) "Reminder set for ${formatReminderLabel(millis)}" else "Reminder cleared"
         )
@@ -1308,7 +1938,7 @@ fun NoteEditorSheet(
             onDeleteForever(buildCurrentNote())
           }
         ) {
-          Text("Delete Forever", color = destructiveColor, fontWeight = FontWeight.Bold)
+          Text("Delete Forever", color = EditorCrimson, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
@@ -1319,278 +1949,36 @@ fun NoteEditorSheet(
 }
 
 @Composable
-private fun ChecklistEditorPanel(
-  checklist: MutableList<ChecklistItem>,
-  readOnly: Boolean,
-  newItemText: String,
-  onNewItemTextChange: (String) -> Unit,
-  showCheckedItems: Boolean,
-  onToggleShowChecked: () -> Unit,
-  currentTotalWordCount: Int,
-  onAddItem: () -> Unit,
+private fun EditorBottomCircleButton(
+  active: Boolean,
+  enabled: Boolean,
+  defaultBg: Color,
+  defaultBorder: Color,
+  onClick: () -> Unit,
+  tag: String,
+  content: @Composable (tint: Color) -> Unit,
 ) {
   val colors = LocalBentoColors.current
-  val isMobileBento = LocalAppThemeStyle.current == AppThemeStyle.MOBILE_BENTO
-  val checklistAccent = if (isMobileBento) EmeraldAccent else colors.accent
-  val unchecked = checklist.filter { !it.done }
-  val checked = checklist.filter { it.done }
-  val chevronRotation by animateFloatAsState(
-    targetValue = if (showCheckedItems) 180f else 0f,
-    label = "checked_chevron_rotation"
-  )
-
-  fun enforceChecklistEditBudget(oldText: String, newText: String): String {
-    val oldWords = WordCounter.countWords(oldText)
-    val newWords = WordCounter.countWords(newText)
-    if (newWords <= oldWords) return newText
-    val budgetForItem = (MAX_NOTE_WORDS - (currentTotalWordCount - oldWords)).coerceAtLeast(0)
-    return if (newWords > budgetForItem) WordCounter.enforceMaxWords(newText, budgetForItem) else newText
+  val bgColor = if (active) Color(0xFF241616) else defaultBg
+  val borderColor = if (active) EditorCrimson.copy(alpha = 0.6f) else defaultBorder
+  val tintColor = when {
+    !enabled -> colors.textSecondary.copy(alpha = 0.35f)
+    active -> Color.White
+    else -> if (colors.isDark) Color(0xFFD4D4D8) else colors.textPrimary
   }
 
   Surface(
-    shape = RoundedCornerShape(22.dp),
-    color = colors.cardSurface,
-    border = BorderStroke(1.dp, colors.borderSubtle),
-    modifier = Modifier.fillMaxWidth()
+    onClick = onClick,
+    enabled = enabled,
+    shape = CircleShape,
+    color = bgColor,
+    border = BorderStroke(1.dp, borderColor),
+    modifier = Modifier
+      .size(38.dp)
+      .testTag(tag)
   ) {
-    Column(
-      modifier = Modifier.padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      if (unchecked.isEmpty() && checked.isEmpty()) {
-        Text("No checklist items yet.", fontSize = 12.5.sp, color = colors.textSecondary)
-      }
-
-      unchecked.forEach { item ->
-        ChecklistRow(
-          item = item,
-          readOnly = readOnly,
-          onToggle = {
-            val idx = checklist.indexOfFirst { it.id == item.id }
-            if (idx >= 0) checklist[idx] = item.copy(done = true)
-          },
-          onTextChange = { updated ->
-            val idx = checklist.indexOfFirst { it.id == item.id }
-            if (idx >= 0) {
-              val safe = enforceChecklistEditBudget(item.text, updated)
-              checklist[idx] = item.copy(text = safe)
-            }
-          },
-          onRemove = { checklist.removeAll { it.id == item.id } }
-        )
-      }
-
-      if (!readOnly) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = colors.subtleFill,
-            modifier = Modifier.weight(1f)
-          ) {
-            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-              if (newItemText.isEmpty()) {
-                Text("Add list item...", fontSize = 13.5.sp, color = colors.textSecondary)
-              }
-              BasicTextField(
-                value = newItemText,
-                onValueChange = onNewItemTextChange,
-                singleLine = true,
-                cursorBrush = SolidColor(colors.accent),
-                textStyle = TextStyle(fontSize = 13.5.sp, color = colors.textPrimary),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .testTag("new_checklist_input")
-              )
-            }
-          }
-
-          Surface(
-            onClick = onAddItem,
-            shape = RoundedCornerShape(14.dp),
-            color = checklistAccent,
-            modifier = Modifier.testTag("add_checklist_button")
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-              Icon(Icons.Filled.Add, contentDescription = "Add item", tint = Color.White, modifier = Modifier.size(16.dp))
-              Text("Add", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-          }
-        }
-      }
-
-      if (checked.isNotEmpty()) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(colors.borderSubtle)
-        )
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggleShowChecked)
-            .padding(vertical = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = "${checked.size} checked ${if (checked.size == 1) "item" else "items"}",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textSecondary
-          )
-          Icon(
-            imageVector = Icons.Filled.KeyboardArrowDown,
-            contentDescription = if (showCheckedItems) "Collapse checked items" else "Expand checked items",
-            tint = colors.textSecondary,
-            modifier = Modifier
-              .size(16.dp)
-              .rotate(chevronRotation)
-          )
-        }
-        if (showCheckedItems) {
-          checked.forEach { item ->
-            ChecklistRow(
-              item = item,
-              readOnly = readOnly,
-              onToggle = {
-                val idx = checklist.indexOfFirst { it.id == item.id }
-                if (idx >= 0) checklist[idx] = item.copy(done = false)
-              },
-              onTextChange = { updated ->
-                val idx = checklist.indexOfFirst { it.id == item.id }
-                if (idx >= 0) {
-                  val safe = enforceChecklistEditBudget(item.text, updated)
-                  checklist[idx] = item.copy(text = safe)
-                }
-              },
-              onRemove = { checklist.removeAll { it.id == item.id } }
-            )
-          }
-        }
-      }
+    Box(contentAlignment = Alignment.Center) {
+      content(tintColor)
     }
-  }
-}
-
-@Composable
-private fun ChecklistRow(
-  item: ChecklistItem,
-  readOnly: Boolean,
-  onToggle: () -> Unit,
-  onTextChange: (String) -> Unit,
-  onRemove: () -> Unit,
-) {
-  val colors = LocalBentoColors.current
-  val isMobileBento = LocalAppThemeStyle.current == AppThemeStyle.MOBILE_BENTO
-  val checkColor = if (isMobileBento) EmeraldAccent else colors.accent
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    Box(
-      modifier = Modifier
-        .size(22.dp)
-        .clip(RoundedCornerShape(6.dp))
-        .background(if (item.done) checkColor else Color.Transparent)
-        .border(
-          width = 1.5.dp,
-          color = if (item.done) checkColor else colors.textSecondary.copy(alpha = 0.55f),
-          shape = RoundedCornerShape(6.dp)
-        )
-        .clickable(enabled = !readOnly, onClick = onToggle),
-      contentAlignment = Alignment.Center
-    ) {
-      if (item.done) {
-        Icon(Icons.Filled.Check, contentDescription = "Checked", tint = Color.White, modifier = Modifier.size(14.dp))
-      }
-    }
-
-    Box(modifier = Modifier.weight(1f)) {
-      if (item.text.isEmpty()) {
-        Text("List item...", fontSize = 14.sp, color = colors.textSecondary.copy(alpha = 0.6f))
-      }
-      BasicTextField(
-        value = item.text,
-        onValueChange = { if (!readOnly) onTextChange(it) },
-        readOnly = readOnly,
-        cursorBrush = SolidColor(colors.accent),
-        textStyle = TextStyle(
-          fontFamily = InterFontFamily,
-          fontSize = 14.sp,
-          color = if (item.done) colors.textSecondary else colors.textPrimary,
-          textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None
-        ),
-        modifier = Modifier.fillMaxWidth()
-      )
-    }
-
-    if (!readOnly) {
-      IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
-        Icon(Icons.Filled.Close, contentDescription = "Remove item", tint = colors.textSecondary, modifier = Modifier.size(15.dp))
-      }
-    }
-  }
-}
-
-private class HighlightMatchesTransformation(
-  private val query: String,
-  private val highlightColor: Color,
-  private val activeOffset: Int,
-) : VisualTransformation {
-  override fun filter(text: AnnotatedString): TransformedText {
-    if (query.isBlank()) return TransformedText(text, OffsetMapping.Identity)
-    val raw = text.text
-    val annotated = buildAnnotatedString {
-      append(raw)
-      val qLen = query.length.coerceAtLeast(1)
-      // Center scan window around activeOffset on large/dense notes so current match is always highlighted
-      val scanStart = if (activeOffset > 8_000 && raw.length > 30_000) {
-        (activeOffset - 12_000).coerceAtLeast(0)
-      } else {
-        0
-      }
-      var idx = raw.indexOf(query, startIndex = scanStart, ignoreCase = true)
-      var styledCount = 0
-      var activeStyled = false
-      while (idx >= 0 && styledCount < 250) {
-        val isActive = activeOffset >= 0 && idx == activeOffset
-        if (isActive) activeStyled = true
-        addStyle(
-          style = SpanStyle(
-            background = highlightColor.copy(alpha = if (isActive) 0.72f else 0.25f),
-            color = if (isActive) Color.White else Color.Unspecified,
-            fontWeight = FontWeight.Bold
-          ),
-          start = idx,
-          end = (idx + query.length).coerceAtMost(raw.length)
-        )
-        styledCount++
-        idx = raw.indexOf(query, startIndex = idx + qLen, ignoreCase = true)
-      }
-      if (!activeStyled && activeOffset in 0 until raw.length) {
-        addStyle(
-          style = SpanStyle(
-            background = highlightColor.copy(alpha = 0.72f),
-            color = Color.White,
-            fontWeight = FontWeight.Bold
-          ),
-          start = activeOffset,
-          end = (activeOffset + query.length).coerceAtMost(raw.length)
-        )
-      }
-    }
-    return TransformedText(annotated, OffsetMapping.Identity)
   }
 }
